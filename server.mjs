@@ -4,7 +4,7 @@ import { extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(fileURLToPath(new URL('.', import.meta.url)));
-const DIST = join(ROOT, '..', 'dist');
+const DIST = join(ROOT, 'dist');
 const PORT = Number(process.env.PORT || 3000);
 const UPSTREAM = 'https://developer.zhihu.com/v1/chat/completions';
 const ZHIDA_PATH = '/api/zhida/v1/chat/completions';

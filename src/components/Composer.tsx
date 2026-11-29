@@ -166,11 +166,16 @@ export function Composer({
           ) : null}
         </div>
         <span className="composer-hint">
-          {silent
-            ? COPY.silentHint
-            : mirrorStage === 'writing'
-              ? '不用写得完整，一句就够。'
-              : 'Enter 说给刘看山，Shift + Enter 换行'}
+          {silent ? (
+            COPY.silentHint
+          ) : mirrorStage === 'writing' ? (
+            '不用写得完整，一句就够。'
+          ) : (
+            <>
+              <span className="hint-desktop">Enter 说给刘看山，Shift + Enter 换行</span>
+              <span className="hint-mobile">写完点右边的 ↑ 发送</span>
+            </>
+          )}
         </span>
       </div>
 
@@ -179,6 +184,7 @@ export function Composer({
           ref={ref}
           value={text}
           rows={1}
+          enterKeyHint="send"
           placeholder={placeholder}
           aria-label={placeholder}
           onChange={(event) => {
@@ -186,6 +192,12 @@ export function Composer({
             resize();
           }}
           onKeyDown={onKeyDown}
+          onFocus={() => {
+            // 手机键盘弹出时，把输入框拉回可见区域，别被底栏盖住。
+            const el = ref.current;
+            if (!el || window.matchMedia('(min-width: 981px)').matches) return;
+            window.setTimeout(() => el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 260);
+          }}
           disabled={disabled}
         />
         <button

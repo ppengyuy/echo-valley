@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { COPY, CSV_USAGE_TXT, FOOTER_SHORT } from './copy';
 import { respond } from './agent/engine';
 import { findRelated } from './agent/relate';
@@ -16,22 +16,13 @@ import { fileStamp, uid } from './utils/date';
 import { echoTimeLabel } from './utils/date';
 import { ackNotice, applyBackup, buildBackup, hasAckedNotice, hasSeenTour, markTourSeen, parseBackup } from './persist';
 import { DRAFT_PREFIX, type ExerciseDef } from './exercises';
-import { CalmPanel } from './components/CalmPanel';
-import { CompareView } from './components/CompareView';
-import { EchoModal } from './components/EchoModal';
-import type { EchoDraft } from './components/EchoComposer';
-import { ExerciseModal } from './components/ExerciseModal';
 import { FirstRunNotice } from './components/FirstRunNotice';
 import { TourGuide, type TourStep } from './components/TourGuide';
-import { SafetyModal } from './components/SafetyModal';
-import { SettingsModal } from './components/SettingsModal';
+import type { EchoDraft } from './components/EchoComposer';
 import type { EchoSection } from './components/EchoList';
 import { Header } from './components/Header';
 import { Modal } from './components/Modal';
-import { ModelSettingsModal } from './components/ModelSettingsModal';
-import { PickStoneModal } from './components/PickStoneModal';
 import { PathPanel } from './components/PathPanel';
-import { PlanWizard } from './components/PlanWizard';
 import { PrintSheets } from './components/PrintSheets';
 import { Sky } from './components/Sky';
 import { Toasts } from './components/Toasts';
@@ -42,7 +33,23 @@ import { FALLBACKS } from './data/fallbacks';
 import { detectFallback } from './data/fallbacks';
 import { useIdle } from './utils/useIdle';
 import { setUserReduced } from './motion/gate';
-import Shredder from './motion/Shredder.jsx';
+
+/**
+ * 首屏只需要山谷和山间小路。静一下心、各类弹层、碎纸动画都在点开时才拉代码，
+ * 免得微信弱网下一上来先下完整个应用。
+ */
+const CalmPanel = lazy(() => import('./components/CalmPanel').then((m) => ({ default: m.CalmPanel })));
+const CompareView = lazy(() => import('./components/CompareView').then((m) => ({ default: m.CompareView })));
+const EchoModal = lazy(() => import('./components/EchoModal').then((m) => ({ default: m.EchoModal })));
+const ExerciseModal = lazy(() => import('./components/ExerciseModal').then((m) => ({ default: m.ExerciseModal })));
+const ModelSettingsModal = lazy(() =>
+  import('./components/ModelSettingsModal').then((m) => ({ default: m.ModelSettingsModal })),
+);
+const PickStoneModal = lazy(() => import('./components/PickStoneModal').then((m) => ({ default: m.PickStoneModal })));
+const PlanWizard = lazy(() => import('./components/PlanWizard').then((m) => ({ default: m.PlanWizard })));
+const SafetyModal = lazy(() => import('./components/SafetyModal').then((m) => ({ default: m.SafetyModal })));
+const SettingsModal = lazy(() => import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal })));
+const Shredder = lazy(() => import('./motion/Shredder.jsx'));
 
 type ConfirmState =
   | { kind: 'delete'; echo: Echo }
@@ -1094,12 +1101,14 @@ export default function App() {
             onQuietCalm={openCalm}
           />
           {mobileView === 'calm' ? (
-            <CalmPanel
-              onOpenSettings={() => setSettingsOpen(true)}
-              onOpenSafety={() => setSafetyOpen(true)}
-              onStart={(item) => setExercise(item)}
-              onBack={() => setMobileView('valley')}
-            />
+            <Suspense fallback={null}>
+              <CalmPanel
+                onOpenSettings={() => setSettingsOpen(true)}
+                onOpenSafety={() => setSafetyOpen(true)}
+                onStart={(item) => setExercise(item)}
+                onBack={() => setMobileView('valley')}
+              />
+            </Suspense>
           ) : null}
         </main>
 
@@ -1142,32 +1151,48 @@ export default function App() {
 
       <PrintSheets plan={state.plan} />
 
-      <ModelSettingsModal open={modelSettingsOpen} onClose={() => setModelSettingsOpen(false)} />
+      {modelSettingsOpen ? (
+        <Suspense fallback={null}>
+          <ModelSettingsModal open onClose={() => setModelSettingsOpen(false)} />
+        </Suspense>
+      ) : null}
 
-      <PlanWizard
-        open={planOpen}
-        plan={state.plan}
-        onClose={() => setPlanOpen(false)}
-        onPlan={handlePlan}
-        onUpdatePlan={handleUpdatePlan}
-      />
+      {planOpen ? (
+        <Suspense fallback={null}>
+          <PlanWizard
+            open
+            plan={state.plan}
+            onClose={() => setPlanOpen(false)}
+            onPlan={handlePlan}
+            onUpdatePlan={handleUpdatePlan}
+          />
+        </Suspense>
+      ) : null}
 
-      <EchoModal
-        echo={echoOpen}
-        onClose={() => setEchoOpenId(null)}
-        onArchive={archiveEcho}
-        onDelete={(echo) => setConfirm({ kind: 'delete', echo })}
-        onUpdate={updateEcho}
-        onCard={(echo) => void takeCard(echo)}
-      />
+      {echoOpen ? (
+        <Suspense fallback={null}>
+          <EchoModal
+            echo={echoOpen}
+            onClose={() => setEchoOpenId(null)}
+            onArchive={archiveEcho}
+            onDelete={(echo) => setConfirm({ kind: 'delete', echo })}
+            onUpdate={updateEcho}
+            onCard={(echo) => void takeCard(echo)}
+          />
+        </Suspense>
+      ) : null}
 
-      <PickStoneModal
-        open={pickStoneOpen}
-        presetText={pickPreset.text}
-        presetSource={pickPreset.source}
-        onClose={() => setPickStoneOpen(false)}
-        onPick={pickStone}
-      />
+      {pickStoneOpen ? (
+        <Suspense fallback={null}>
+          <PickStoneModal
+            open
+            presetText={pickPreset.text}
+            presetSource={pickPreset.source}
+            onClose={() => setPickStoneOpen(false)}
+            onPick={pickStone}
+          />
+        </Suspense>
+      ) : null}
 
       <Modal
         open={confirm !== null}
@@ -1306,7 +1331,9 @@ export default function App() {
         label="compare"
         wide
       >
-        <CompareView plan={state.plan} echoes={state.echoes} />
+        <Suspense fallback={null}>
+          {compareOpen ? <CompareView plan={state.plan} echoes={state.echoes} /> : null}
+        </Suspense>
       </Modal>
 
       {/* 「听一听」带回的旧回音：只有原话、时间和一句问话 */}
@@ -1368,29 +1395,41 @@ export default function App() {
         </div>
       </Modal>
 
-      <ExerciseModal exercise={exercise} onClose={() => setExercise(null)} onDraft={draftFromExercise} />
+      {exercise ? (
+        <Suspense fallback={null}>
+          <ExerciseModal exercise={exercise} onClose={() => setExercise(null)} onDraft={draftFromExercise} />
+        </Suspense>
+      ) : null}
 
-      <SettingsModal
-        open={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-        mode={mode}
-        onSwitchMode={(next) => switchMode(next)}
-        onExport={exportBackup}
-        onImport={importBackup}
-        onWipe={() => {
-          beginShred('全部回音，连同山间小路上的这一版计划', '清空后不可恢复', () => {
-            void wipeEverything();
-          });
-          return Promise.resolve();
-        }}
-        onOpenSafety={() => {
-          setSettingsOpen(false);
-          setSafetyOpen(true);
-        }}
-        onReplayTour={() => setTourOpen(true)}
-      />
+      {settingsOpen ? (
+        <Suspense fallback={null}>
+          <SettingsModal
+            open
+            onClose={() => setSettingsOpen(false)}
+            mode={mode}
+            onSwitchMode={(next) => switchMode(next)}
+            onExport={exportBackup}
+            onImport={importBackup}
+            onWipe={() => {
+              beginShred('全部回音，连同山间小路上的这一版计划', '清空后不可恢复', () => {
+                void wipeEverything();
+              });
+              return Promise.resolve();
+            }}
+            onOpenSafety={() => {
+              setSettingsOpen(false);
+              setSafetyOpen(true);
+            }}
+            onReplayTour={() => setTourOpen(true)}
+          />
+        </Suspense>
+      ) : null}
 
-      <SafetyModal open={safetyOpen} onClose={() => setSafetyOpen(false)} />
+      {safetyOpen ? (
+        <Suspense fallback={null}>
+          <SafetyModal open onClose={() => setSafetyOpen(false)} />
+        </Suspense>
+      ) : null}
 
       <FirstRunNotice open={firstRunOpen} onChoose={chooseFirstRun} />
 
@@ -1399,15 +1438,17 @@ export default function App() {
       {shred ? (
         <div className="shred-layer" role="presentation">
           <div className="shred-card">
-            <Shredder
-              key={shred.id}
-              text={shred.text}
-              meta={shred.meta}
-              onDone={() => {
-                shred.run();
-                setShred(null);
-              }}
-            />
+            <Suspense fallback={null}>
+              <Shredder
+                key={shred.id}
+                text={shred.text}
+                meta={shred.meta}
+                onDone={() => {
+                  shred.run();
+                  setShred(null);
+                }}
+              />
+            </Suspense>
           </div>
           <p className="shred-note">正在让它慢慢散开，不用做别的。</p>
         </div>

@@ -39,6 +39,37 @@ if (import.meta.env.DEV) {
   });
 }
 
+/**
+ * 手机端视口：微信 / QQ 这类内置浏览器里，100dvh 常按「没有地址栏时的高度」算，
+ * 页面会比真正看得见的区域高一截，底部的输入框就被底栏压住了。
+ * 这里把可见高度算成一个变量，CSS 直接用它，键盘弹出时也会跟着缩。
+ *
+ * iOS 的键盘另有一套逻辑：它不缩布局视口，只缩可视视口，同时把整页往上顶。
+ * 所以这里多做两件事——把页面顶回去，并记一个 kb-open 供样式判断。
+ */
+const root = document.documentElement;
+const isPhoneWidth = () => window.matchMedia('(max-width: 980px)').matches;
+
+const applyViewportHeight = () => {
+  const viewport = window.visualViewport;
+  const height = Math.round(viewport?.height ?? window.innerHeight);
+  root.style.setProperty('--app-vh', `${height}px`);
+
+  const phone = isPhoneWidth();
+  const keyboardOpen = phone && height < window.innerHeight - 120;
+  root.classList.toggle('kb-open', keyboardOpen);
+
+  if (phone && window.scrollY !== 0) window.scrollTo(0, 0);
+};
+
+applyViewportHeight();
+window.addEventListener('resize', applyViewportHeight);
+window.addEventListener('orientationchange', applyViewportHeight);
+window.visualViewport?.addEventListener('resize', applyViewportHeight);
+window.visualViewport?.addEventListener('scroll', applyViewportHeight);
+// 键盘收起后高度会回来，再量一次，避免停在半截。
+window.addEventListener('focusout', () => window.setTimeout(applyViewportHeight, 120));
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ValleyProvider>

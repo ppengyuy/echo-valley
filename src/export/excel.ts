@@ -1,4 +1,4 @@
-import * as ExcelJS from 'exceljs';
+import type * as ExcelJS from 'exceljs';
 import {
   COPY,
   EXCEL_FOOTER_LEFT,
@@ -7,6 +7,16 @@ import {
 } from '../copy';
 import type { Plan, PlanItem, PlanStatus } from '../types';
 import { addDays, fromIso, formatMinutes, isoDate } from '../utils/date';
+
+/**
+ * exceljs 光是解析就要好几百 K。用户点「导出 Excel」之前根本用不到它，
+ * 所以放到用到的那一刻再下载，首屏不背这个包。
+ */
+async function loadExcel(): Promise<typeof ExcelJS> {
+  const mod = await import('exceljs');
+  const ns = (mod as unknown as { default?: typeof ExcelJS }).default ?? (mod as unknown as typeof ExcelJS);
+  return ns;
+}
 
 const INK = 'FF3A3A38';
 const INK_SOFT = 'FF6E6A62';
@@ -143,6 +153,7 @@ function addStatusValidation(ws: ExcelJS.Worksheet, range: string) {
 }
 
 export async function buildExcel(plan: Plan): Promise<Blob> {
+  const ExcelJS = await loadExcel();
   const workbook = new ExcelJS.Workbook();
   workbook.creator = '回音谷';
   workbook.created = new Date();

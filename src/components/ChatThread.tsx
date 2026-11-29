@@ -80,7 +80,20 @@ export function ChatThread({
   const copyTimer = useRef<number | null>(null);
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    // 手机上整页不滚动，靠 .thread 自己滚。scrollIntoView 有时会去滚外层容器，
+    // 结果新消息停在屏幕外面（看起来就是「滑不下去」），所以这里直接推内层容器。
+    const end = endRef.current;
+    if (!end) return;
+    let scroller: HTMLElement | null = end.parentElement;
+    while (scroller && scroller !== document.body) {
+      if (scroller.scrollHeight > scroller.clientHeight + 4) break;
+      scroller = scroller.parentElement;
+    }
+    if (!scroller || scroller === document.body) {
+      end.scrollIntoView({ block: 'end' });
+      return;
+    }
+    scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' });
   }, [messages.length, offer, mirrorInvite, typing]);
 
   useEffect(

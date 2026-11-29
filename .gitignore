@@ -39,6 +39,7 @@ echo-valley-aiworks.zip
 # 本地调试产物（浏览器 profile、截图草稿、错误日志，不上传）
 .edge-m*/
 .shots/
+.demo/
 dev.err.log
 dev.log
 

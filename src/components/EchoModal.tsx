@@ -371,7 +371,9 @@ export function EchoModal({ echo, onClose, onArchive, onDelete, onUpdate, onCard
           >
             {saved ? '已经放好了' : '把这段备注放好'}
           </button>
-          <span className="field-note">只留下链接和你的备注，不会去打开或摘取文章里的内容。</span>
+          <span className="field-note">
+            只留下链接和你的备注，不会去打开或摘取文章里的内容。
+          </span>
         </div>
       </div>
     </Modal>
