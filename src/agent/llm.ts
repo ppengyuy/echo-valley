@@ -2,7 +2,7 @@ import type { ChatMessage } from '../types';
 import { FALLBACKS, wantsOptions } from '../data/fallbacks';
 import { checkReply } from './guard';
 import { LIUKANSHAN_SYSTEM_PROMPT } from './systemPrompt';
-import { callSiliconFlow, hasRuntimeKey } from './runtimeModel';
+import { callRuntimeModel, hasRuntimeKey } from './runtimeModel';
 
 /**
  * 知乎直答（开发者 API）。
@@ -61,7 +61,7 @@ async function requestReply(
   // 只有构建时启用了直答，preferZhida 才会强制走它；否则仍可用运行时 Key。
   const preferZhida = options.preferZhida === true && configured;
   if (!preferZhida && hasRuntimeKey()) {
-    const result = await callSiliconFlow(messages);
+    const result = await callRuntimeModel(messages);
     if (result.text) return result.text;
     return null;
   }

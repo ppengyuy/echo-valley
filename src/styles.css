@@ -16,6 +16,13 @@ body,
   height: 100%;
 }
 
+html {
+  /* 微信 / QQ 内置浏览器会自动给正文「涨字号」，一涨就把固定高度的底栏顶歪。
+     这里交还给系统设置，字号该多大就多大，布局靠弹性的容器兜住。 */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
 body {
   margin: 0;
   font-family: var(--font-sans);
@@ -7494,6 +7501,23 @@ html[data-reduced='true'] .stone-water-input {
   color: var(--ink-soft);
 }
 
+/* 模型通道切换后的一句说明 */
+.model-steps-lead {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.9;
+  color: var(--ink-soft);
+}
+
+/* 输入框下方的填写提示 */
+.model-field-hint {
+  display: block;
+  margin: 6px 0 0;
+  font-size: 11px;
+  line-height: 1.7;
+  color: var(--ink-faint);
+}
+
 @media (max-width: 560px) {
   .model-options { grid-template-columns: 1fr; }
 }
@@ -9366,3 +9390,343 @@ html[data-reduced='true'] .message-tools {
 
 
 
+
+/* ---------- 手机端：按真实可见高度摆放，别让底栏压住输入框 ---------- */
+/*
+ * 微信内置浏览器的 100dvh 指的是「没有浏览器工具栏时」的高度，
+ * 页面会比实际可见区域高一截：对话区滑不到底，输入框被底部导航吃掉。
+ * --app-vh 由 main.tsx 按 visualViewport 实时算，键盘弹出也会跟着缩。
+ */
+.hint-mobile {
+  display: none;
+}
+
+@media (max-width: 980px) {
+  html,
+  body {
+    height: 100%;
+    overscroll-behavior: none;
+  }
+
+  #root {
+    height: 100%;
+  }
+
+  .app {
+    height: var(--app-vh, 100%);
+    min-height: 0;
+    padding-bottom: calc(74px + env(safe-area-inset-bottom));
+    overflow: hidden;
+  }
+
+  .split {
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .valley-panel.mobile-active,
+  .valley-body,
+  .tab-pane {
+    overflow: hidden;
+  }
+
+  .thread {
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-y;
+    padding-bottom: 14px;
+  }
+
+  /* 输入区不许被挤扁：它是固定高度，压缩的应该是上面的对话区 */
+  .composer {
+    flex: 0 0 auto;
+    padding-bottom: calc(14px + env(safe-area-inset-bottom));
+  }
+
+  .composer-box {
+    min-height: 50px;
+    scroll-margin-bottom: 96px;
+  }
+
+  .composer textarea {
+    min-height: 26px;
+    /* 最多长到四行半：再长就该滚动，不能把对话区整个吃掉 */
+    max-height: 104px;
+  }
+
+  /* 手机上没有 Enter 键，提示换成点发送 */
+  .hint-desktop {
+    display: none;
+  }
+
+  .hint-mobile {
+    display: inline;
+  }
+}
+
+@media (max-width: 560px) {
+
+  .entry-nav {
+    padding-top: 10px;
+    padding-bottom: 6px;
+  }
+
+  .valley-head {
+    padding-bottom: 2px;
+  }
+}
+
+/* ---------- 手机端：把头部和输入区压扁，把高度还给对话 ---------- */
+@media (max-width: 560px), (max-width: 980px) and (max-height: 480px) {
+  .topbar {
+    align-items: center;
+    gap: 8px;
+    padding: 0 2px 4px;
+  }
+
+  .brand-text h1 {
+    font-size: 15px;
+  }
+
+  .brand-text p {
+    display: none;
+  }
+
+  .brand-divider {
+    font-size: 13px;
+  }
+
+  .top-actions {
+    width: auto;
+    flex: 1 1 auto;
+    flex-wrap: nowrap;
+    justify-content: flex-end;
+    gap: 4px;
+    padding-top: 0;
+    overflow-x: auto;
+  }
+
+  .top-actions button {
+    flex: 0 0 auto;
+    font-size: 11px;
+    padding: 4px 8px;
+  }
+
+  .season-dot {
+    width: 20px;
+    height: 20px;
+  }
+
+  .valley-head {
+    gap: 8px;
+    padding: 0 8px 2px;
+  }
+
+  .valley-mascot {
+    width: 84px;
+    height: 88px;
+  }
+
+  .valley-fox {
+    width: 62px;
+    height: 80px;
+  }
+
+  .entry-nav {
+    gap: 4px;
+    padding: 6px 10px 2px;
+  }
+
+  .entry-nav button {
+    padding: 5px 8px;
+  }
+
+  /* 输入区：三行并一行、去掉说明行，尽量只占必需的高度 */
+  .composer {
+    padding: 8px 12px calc(10px + env(safe-area-inset-bottom));
+  }
+
+  .quick-row {
+    margin-bottom: 6px;
+  }
+
+  .quick-label {
+    display: none;
+  }
+
+  .quick-chips {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: 5px;
+    padding-bottom: 2px;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .quick-chips .chip {
+    flex: 0 0 auto;
+    padding: 4px 9px;
+    font-size: 11px;
+  }
+
+  .composer-topline {
+    flex-wrap: wrap;
+    overflow: visible;
+    align-items: center;
+    gap: 6px 8px;
+    margin-bottom: 6px;
+    min-height: 0;
+  }
+
+  .composer-topline-left {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .silent-toggle span {
+    font-size: 10px;
+  }
+
+  .quiet-chip,
+  .pick-stone-chip {
+    gap: 4px;
+    padding: 3px 7px;
+    font-size: 10px;
+  }
+
+  .quiet-chip-icon svg,
+  .pick-stone-chip-icon svg {
+    width: 13px;
+    height: 13px;
+  }
+
+  .composer-hint {
+    display: none;
+  }
+
+  .composer-box {
+    padding: 6px 6px 6px 12px;
+  }
+
+  .composer-foot {
+    margin-top: 4px;
+  }
+
+  .composer-foot-note {
+    font-size: 9.5px;
+  }
+}
+
+/* ---------- 手机横屏 / 极矮屏：让对话优先 ---------- */
+@media (max-width: 980px) and (max-height: 480px) {
+  .valley-mascot,
+  .valley-fox {
+    display: none;
+  }
+
+  .valley-head {
+    display: none;
+  }
+
+  .quick-row {
+    display: none;
+  }
+
+  .valley-head {
+    padding-top: 0;
+  }
+
+  .entry-nav {
+    padding-top: 4px;
+    padding-bottom: 2px;
+  }
+
+  .mobile-nav {
+    bottom: calc(6px + env(safe-area-inset-bottom));
+  }
+
+  .app {
+    padding-top: 6px;
+    padding-bottom: calc(56px + env(safe-area-inset-bottom));
+  }
+
+  .composer {
+    padding-bottom: 6px;
+  }
+}
+
+@media (max-width: 380px) {
+  .valley-mascot {
+    width: 68px;
+    height: 72px;
+  }
+
+  .valley-fox {
+    width: 50px;
+    height: 64px;
+  }
+}
+
+/* 弹层在微信里同样按可见高度收口，别让底部按钮掉到屏幕外 */
+@media (max-width: 980px) {
+  .modal {
+    max-height: calc(var(--app-vh, 100vh) - 40px);
+  }
+}
+
+/* ---------- iOS 键盘 / 字号放大：最后一道兜底 ---------- */
+@media (max-width: 980px) {
+  /* 键盘弹出时，iOS 会把 fixed 的底栏顶到输入框上面。先收起来，让位给打字。 */
+  html.kb-open .mobile-nav {
+    opacity: 0;
+    pointer-events: none;
+    transform: translateX(-50%) translateY(24px);
+    transition: opacity 0.2s ease, transform 0.2s ease;
+  }
+
+  html.kb-open .app {
+    padding-bottom: calc(10px + env(safe-area-inset-bottom));
+  }
+
+  html.kb-open .app-foot {
+    display: none;
+  }
+
+  /* 打字的时候把首屏的花样先收掉，能多看几行字。 */
+  html.kb-open .quick-row,
+  html.kb-open .valley-mascot,
+  html.kb-open .valley-fox {
+    display: none;
+  }
+
+  html.kb-open .valley-head {
+    padding-bottom: 0;
+  }
+
+  /* 键盘占掉大半屏以后，对话区至少留一行高度，别整块塌成 0。 */
+  .thread {
+    min-height: 64px;
+  }
+
+  /* 字号被放大时，按钮跟着长高，而不是把文字裁掉。 */
+  .mobile-nav button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 34px;
+  }
+
+  .entry-nav button,
+  .chip,
+  .quiet-chip,
+  .pick-stone-chip {
+    min-height: 28px;
+    display: inline-flex;
+    align-items: center;
+  }
+}
+
+@media (max-height: 520px) {
+  html.kb-open .mobile-nav {
+    display: none;
+  }
+}
