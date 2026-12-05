@@ -368,9 +368,6 @@ export function PathPanel({
                   {COPY.planStatus[selected.status]}
                 </span>
               </div>
-              <p className="node-start">
-                {COPY.planLevel[selected.level]}・先从「{selected.arrangement}」开始
-              </p>
               <div className="node-modules">
                 <section className="node-module">
                   <h4 className="node-module-title">任务安排</h4>
@@ -634,12 +631,6 @@ export function PathPanel({
               ) : null}
             </div>
             <div className="path-footer">
-              <p>
-                {shortDate(plan.weekStart)} — {shortDate(weekEnd)}
-                {capacity > 0
-                  ? ` · 这周大概能装 ${formatMinutes(capacity)}，排了 ${formatMinutes(total)}`
-                  : ''}
-              </p>
               {laterCount > 0 ? <p>后面几周还有 {laterCount} 件，先放在路上了。</p> : null}
               <p>{week.length} 件想推进的事，留白也可以。卡片可以直接拖到别的日子，点开就能改时间。</p>
             </div>

@@ -258,9 +258,12 @@ export function validateQuoteLibrary(): string[] {
 }
 
 /**
- * 把知乎直答补充源返回的文字解析成合规摘句。
+ * 把知乎直答补充源返回的文字解析成合规条目。
  * 逐条过 7 条硬过滤 + 黑名单；不合格直接丢弃，不改写、不降级。
- * 出处标注为知乎平台 + 匿名作者 + 该主题搜索页（卡片只显示「一位知乎用户」）。
+ *
+ * 合规口径：这些文字是直答基于公开问答「整理出的处境白描」，不是从知乎逐字抓取的
+ * 某位用户的原话。因此不标具体用户、不附指向他人回答的链接，统一标为
+ * 「知乎直答整理」，与 README 中「不标成具体用户原话」的承诺保持一致。
  */
 export function parseSupplementQuotes(raw: string, bucket: QuoteBucket): Quote[] {
   return raw
@@ -275,8 +278,8 @@ export function parseSupplementQuotes(raw: string, bucket: QuoteBucket): Quote[]
       kind: 'experience' as const,
       source: {
         platform: '知乎' as const,
-        author: '一位知乎用户（直答补充，已匿名）',
-        url: `https://www.zhihu.com/search?type=content&q=${encodeURIComponent(QUOTE_BUCKETS.find((b) => b.id === bucket)?.label ?? bucket)}`,
+        author: '知乎直答整理（非具体用户原话）',
+        url: 'https://zhida.zhihu.com/',
       },
     }));
 }

@@ -61,6 +61,11 @@ docs/06-*.md
 docs/08-*.md
 docs/AI-Works-*.md
 
+# 封面旧版备份（README 现用 cover.webp，PNG 版本本地保留不上传）
+cover.png
+cover.old.png
+cover-square.old.png
+
 # 系统
 .DS_Store
 Thumbs.db

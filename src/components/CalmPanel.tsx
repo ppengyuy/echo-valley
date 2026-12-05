@@ -39,7 +39,6 @@ export function CalmPanel({ onOpenSettings, onOpenSafety, onStart, onBack }: Cal
             delay={55}
             className="calm-title-split"
           />
-          <span className="season-line">按照你当下的感受，挑选一个练习。</span>
         </div>
         <div className="calm-head-right">
           {onBack ? (
