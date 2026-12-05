@@ -66,53 +66,50 @@ export function Header({
 
         <MusicPlayer />
 
-        <WarmTooltip content="山雾与打字可以慢下来" side="bottom">
-          <label className="motion-toggle">
-            <input
-              type="checkbox"
-              checked={reduced}
-              aria-label={COPY.motionToggle}
-              onChange={(event) => onReduced(event.target.checked)}
-            />
-            <span>{COPY.motionToggle}</span>
-          </label>
-        </WarmTooltip>
-
-        <WarmTooltip content="用自己的模型陪聊" side="bottom">
-          <button
-            type="button"
-            className={`text-button model-link ${modelOn ? 'is-on' : ''}`}
-            onClick={onModelSettings}
-            aria-label={modelOn ? COPY.modelButtonOn : COPY.modelButton}
-          >
-            {modelOn ? COPY.modelButtonOn : COPY.modelButton}
-          </button>
-        </WarmTooltip>
-
-        <WarmTooltip content="路演用的假数据" side="bottom">
-          <button type="button" className="text-button rehearsal-link" onClick={onRehearsal}>
-            {COPY.rehearsal}
-          </button>
-        </WarmTooltip>
-
         <div className="quiet-tools">
-          <WarmTooltip content="存储、备份、清空" side="bottom">
-            <button type="button" className="text-button small quiet-link" onClick={onSettings}>
-              设置
-            </button>
-          </WarmTooltip>
           <WarmTooltip content="九个很小的练习" side="bottom">
             <button type="button" className="text-button small quiet-link calm-link" onClick={onCalm}>
               静一下心
             </button>
           </WarmTooltip>
+          <WarmTooltip content="存储、备份、清空" side="bottom">
+            <button type="button" className="text-button small quiet-link" onClick={onSettings}>
+              设置
+            </button>
+          </WarmTooltip>
         </div>
 
-        <details className="boundary">
-          <summary>{COPY.boundaryMore}</summary>
-          <div className="boundary-card">
-            <p>{COPY.boundaryLong}</p>
-            <p className="boundary-note">{COPY.sessionNote}</p>
+        {/* 次要工具收进一处：一级只留常用入口，避免顶部一排小字抢视线 */}
+        <details className="more-tools">
+          <summary aria-label="更多设置与说明">更多</summary>
+          <div className="more-tools-card">
+            <button
+              type="button"
+              className={`more-item ${modelOn ? 'is-on' : ''}`}
+              onClick={onModelSettings}
+            >
+              <span className="more-item-title">{modelOn ? COPY.modelButtonOn : COPY.modelButton}</span>
+              <span className="more-item-desc">连接自己的模型陪聊</span>
+            </button>
+            <label className="more-item">
+              <span className="more-item-title">{COPY.motionToggle}</span>
+              <span className="more-item-desc">让山雾与打字慢下来</span>
+              <input
+                type="checkbox"
+                checked={reduced}
+                aria-label={COPY.motionToggle}
+                onChange={(event) => onReduced(event.target.checked)}
+              />
+            </label>
+            <button type="button" className="more-item" onClick={onRehearsal}>
+              <span className="more-item-title">{COPY.rehearsal}</span>
+              <span className="more-item-desc">路演用的假数据</span>
+            </button>
+            <div className="more-item more-item-static">
+              <span className="more-item-title">{COPY.boundaryMore}</span>
+              <p className="more-item-desc more-boundary">{COPY.boundaryLong}</p>
+              <p className="more-item-desc">{COPY.sessionNote}</p>
+            </div>
           </div>
         </details>
       </div>

@@ -227,6 +227,22 @@ body[data-season="winter"] {
   overflow: hidden;
 }
 
+/* 玻璃拟态的「底」：几团极淡的柔光，让半透明卡片透出层次，而不是一片死白。
+   颜色跟随季节变量，整体仍是治愈的浅绿主调。 */
+.sky::before {
+  content: "";
+  position: absolute;
+  inset: -10%;
+  background:
+    radial-gradient(38% 42% at 16% 20%, var(--accent-soft) 0%, transparent 70%),
+    radial-gradient(34% 38% at 86% 14%, var(--accent-faint) 0%, transparent 72%),
+    radial-gradient(46% 44% at 78% 82%, var(--warm-soft) 0%, transparent 70%),
+    radial-gradient(40% 40% at 22% 78%, var(--accent-soft) 0%, transparent 72%);
+  /* 保持治愈绿主调：只用同色系的柔光，粉/暖色压到很淡，不喧宾夺主 */
+  opacity: 0.38;
+  filter: blur(34px);
+}
+
 .mountains {
   position: absolute;
   left: -4%;
@@ -493,6 +509,130 @@ body[data-season="winter"] {
   opacity: 0.66;
 }
 
+/* ---------- 顶部「更多」：把次要工具收进一处，一级只留常用入口 ---------- */
+
+.more-tools {
+  position: relative;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.more-tools > summary {
+  cursor: pointer;
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(255, 255, 250, 0.42);
+  color: var(--ink-soft);
+  transition: border-color 0.3s ease, color 0.3s ease, background 0.3s ease;
+}
+
+.more-tools > summary::-webkit-details-marker {
+  display: none;
+}
+
+.more-tools > summary::after {
+  content: "⌄";
+  font-size: 12px;
+  line-height: 1;
+  transform: translateY(-2px);
+}
+
+.more-tools[open] > summary {
+  color: var(--accent-deep);
+  border-color: var(--line-strong);
+  background: var(--panel-strong);
+}
+
+.more-tools[open] > summary::after {
+  transform: translateY(0) rotate(180deg);
+}
+
+.more-tools-card {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 10px);
+  z-index: 40;
+  width: min(300px, 82vw);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--panel-strong);
+  box-shadow: 0 22px 60px -28px var(--shadow-deep);
+}
+
+.more-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: 9px 11px;
+  border-radius: 12px;
+  text-align: left;
+  color: var(--ink);
+  cursor: pointer;
+  transition: background 0.25s ease;
+}
+
+.more-item:hover {
+  background: var(--accent-faint);
+}
+
+.more-item.is-on .more-item-title {
+  color: var(--accent-deep);
+}
+
+.more-item-title {
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.more-item-desc {
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--ink-faint);
+}
+
+.more-item input[type="checkbox"] {
+  position: absolute;
+  right: 11px;
+  top: 12px;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent-deep);
+}
+
+.more-item-static {
+  cursor: default;
+  padding-top: 11px;
+  margin-top: 3px;
+  border-top: 1px solid var(--line);
+}
+
+.more-item-static:hover {
+  background: none;
+}
+
+.more-boundary {
+  max-height: 88px;
+  overflow: auto;
+}
+
+@media (max-width: 640px) {
+  .more-tools-card {
+    right: -4px;
+  }
+}
+
 /* ---------- 主分栏 ---------- */
 
 .split {
@@ -509,11 +649,20 @@ body[data-season="winter"] {
 .panel {
   position: relative;
   min-height: 0;
-  border: 1px solid var(--line);
+  border: 1px solid rgba(255, 255, 255, 0.66);
   border-radius: var(--radius-panel);
-  background: var(--panel);
-  box-shadow: 0 22px 60px -32px var(--shadow-deep), inset 0 1px 0 rgba(255, 255, 255, 0.55);
-  backdrop-filter: blur(14px);
+  /* 玻璃拟态：半透明底 + 顶部高光 + 柔和外阴影，偏平面不做厚立体 */
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.72) 0%,
+    rgba(252, 253, 249, 0.58) 100%
+  );
+  box-shadow:
+    0 20px 56px -30px var(--shadow-deep),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.28);
+  backdrop-filter: blur(22px) saturate(1.1);
+  -webkit-backdrop-filter: blur(22px) saturate(1.1);
   animation: panel-in 1.1s var(--ease-soft) both;
 }
 
@@ -645,17 +794,27 @@ body[data-season="winter"] {
   opacity: 1;
 }
 
-/* ---------- 刘看山的微动作 ---------- */
+/* ---------- 刘看山的微动作（官方 3D 形象版） ---------- */
 
 .fox-svg {
+  display: inline-flex;
+  align-items: flex-end;
+  justify-content: center;
   overflow: visible;
   color: #35342f;
 }
 
-.fox-breathe {
-  transform-box: fill-box;
-  transform-origin: 50% 100%;
+/* 图片本体填满调用方的尺寸；动效都作用在它上面，避免覆盖外层定位 transform。 */
+.fox-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: bottom center;
+  display: block;
+  transform-origin: 50% 96%;
   animation: fox-breathe 5.2s ease-in-out infinite;
+  user-select: none;
+  -webkit-user-drag: none;
 }
 
 @keyframes fox-breathe {
@@ -664,86 +823,41 @@ body[data-season="winter"] {
     transform: scaleY(1) translateY(0);
   }
   50% {
-    transform: scaleY(1.018) translateY(-0.6px);
+    transform: scaleY(1.015) translateY(-0.6px);
   }
 }
 
-.fox-head {
-  transform-box: fill-box;
-  transform-origin: 50% 92%;
-  transition: transform 0.8s var(--ease-soft);
+/* 拖拽卡片时微微侧身 */
+.fox-svg.is-tracking .fox-img {
+  transform: rotate(-2.5deg) translateX(-1px);
 }
 
-.fox-gaze {
-  transform-box: fill-box;
-  transform-origin: 50% 92%;
-  animation: fox-gaze 12s ease-in-out infinite;
+/* 安静久了，垂头打盹 */
+.fox-svg.is-dozing .fox-img {
+  transform: translateY(2px) rotate(-3deg) scaleY(0.97);
+  animation: none;
 }
 
-@keyframes fox-gaze {
-  0%,
-  40%,
-  100% {
-    transform: rotate(0);
-  }
-  47%,
-  53% {
-    transform: rotate(1.3deg);
-  }
-  61%,
-  67% {
-    transform: rotate(-1deg);
-  }
-  74% {
-    transform: rotate(0);
-  }
-}
-
-.fox-eye {
-  transform-box: fill-box;
-  transform-origin: center;
-  transition: transform 0.09s ease;
-}
-
-.fox-eye.is-blinking {
-  transform: scaleY(0.12);
-}
-
-.fox-tail {
-  transform-box: view-box;
-  transform-origin: 112px 154px;
-}
-
-.fox-svg.is-tracking .fox-head {
-  transform: translateX(-2px) rotate(-2deg);
-}
-
-.fox-svg.is-dozing .fox-head {
-  transform: translateY(2px) rotate(-2deg);
-}
-
-.fox-svg.is-dozing .fox-eye {
-  transform: scaleY(0.12);
-}
-
-.fox-svg.is-nodding .fox-nod {
+/* 存入回音时点头 */
+.fox-svg.is-nodding .fox-img {
   animation: fox-nod 1.35s var(--ease-soft);
 }
 
 @keyframes fox-nod {
   0%,
   100% {
-    transform: translateY(0);
+    transform: translateY(0) rotate(0);
   }
   30% {
-    transform: translateY(4px);
+    transform: translateY(5px) rotate(2deg);
   }
   55% {
-    transform: translateY(1px);
+    transform: translateY(1px) rotate(-1deg);
   }
 }
 
-.fox-svg.is-wagging .fox-tail {
+/* 导出/拖拽完成时轻轻晃一下 */
+.fox-svg.is-wagging .fox-img {
   animation: fox-tail-wag 1.4s var(--ease-soft);
 }
 
@@ -753,21 +867,36 @@ body[data-season="winter"] {
     transform: rotate(0);
   }
   20% {
-    transform: rotate(9deg);
+    transform: rotate(4deg);
   }
   40% {
-    transform: rotate(-6deg);
+    transform: rotate(-3deg);
   }
   60% {
-    transform: rotate(7deg);
+    transform: rotate(2.5deg);
   }
   80% {
-    transform: rotate(-2deg);
+    transform: rotate(-1deg);
   }
 }
 
-.valley-panel:focus-within .valley-fox .fox-head {
-  transform: translateX(-2px) rotate(-2deg);
+/* 生成计划时轻轻起伏，替代转圈 spinner */
+.fox-svg.is-walking .fox-img {
+  animation: fox-walk-bob 0.8s ease-in-out infinite;
+}
+
+@keyframes fox-walk-bob {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-1.5deg);
+  }
+  50% {
+    transform: translateY(-3px) rotate(1.5deg);
+  }
+}
+
+.valley-panel:focus-within .valley-fox .fox-img {
+  transform: rotate(-2deg) translateX(-1px);
 }
 
 /* 周视图里的小刘看山：拖卡片时转头，松手时甩一下尾巴 */
@@ -1237,14 +1366,25 @@ body[data-season="winter"] {
 
 .quick-row {
   margin-bottom: 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 
+/* 减法原则：标签与选项同排，不再占一整行；能靠布局说清就不多堆一层。 */
 .quick-label {
-  display: block;
+  flex: none;
   font-size: 10.5px;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.06em;
   color: var(--ink-faint);
-  margin-bottom: 7px;
+  white-space: nowrap;
+}
+
+.quick-label::after {
+  content: "·";
+  margin-left: 6px;
+  color: var(--line-strong);
 }
 
 .quick-chips {
@@ -3244,43 +3384,6 @@ html[data-reduced='true'] .relate-line {
   animation: fox-walk-bob 0.8s steps(4, end) infinite;
 }
 
-.fox-svg.is-walking .fox-leg {
-  transform-box: fill-box;
-  transform-origin: 50% 0%;
-}
-
-.fox-svg.is-walking .fox-leg-a {
-  animation: fox-leg-a 0.8s steps(4, end) infinite;
-}
-
-.fox-svg.is-walking .fox-leg-b {
-  animation: fox-leg-b 0.8s steps(4, end) infinite;
-}
-
-@keyframes fox-leg-a {
-  0% {
-    transform: rotate(-11deg);
-  }
-  50% {
-    transform: rotate(11deg);
-  }
-  100% {
-    transform: rotate(-11deg);
-  }
-}
-
-@keyframes fox-leg-b {
-  0% {
-    transform: rotate(11deg);
-  }
-  50% {
-    transform: rotate(-11deg);
-  }
-  100% {
-    transform: rotate(11deg);
-  }
-}
-
 @keyframes fox-walk-bob {
   0%,
   100% {
@@ -4200,14 +4303,8 @@ html[data-reduced='true'] .relate-line {
   opacity: 0.92;
 }
 
-.typing-fox .fox-eye {
-  animation: typing-blink 2.8s var(--ease-soft) infinite;
-  transform-origin: center;
-}
-
-.typing-fox .fox-head {
+.typing-fox .fox-img {
   animation: typing-ear 2.4s var(--ease-soft) infinite;
-  transform-origin: 50% 70%;
 }
 
 .typing-text {
@@ -4808,8 +4905,7 @@ html[data-reduced="true"] .petals {
   display: none;
 }
 
-.app.reduced .typing-fox .fox-eye,
-.app.reduced .typing-fox .fox-head,
+.app.reduced .typing-fox .fox-img,
 .app.reduced .wizard-input:focus,
 .app.reduced .editor-input:focus,
 .app.reduced .editor-textarea:focus {
@@ -4838,12 +4934,8 @@ html[data-reduced="true"] .ripple-overlay p {
   opacity: 0.8;
 }
 
-.app.reduced .fox-breathe,
-html[data-reduced="true"] .fox-breathe,
-.app.reduced .fox-gaze,
-html[data-reduced="true"] .fox-gaze,
-.app.reduced .fox-tail,
-html[data-reduced="true"] .fox-tail,
+.app.reduced .fox-img,
+html[data-reduced="true"] .fox-img,
 .app.reduced .fox-hobby svg,
 html[data-reduced="true"] .fox-hobby svg,
 .app.reduced .hobby-page,
@@ -4855,14 +4947,12 @@ html[data-reduced="true"] .fog-patch {
   animation: none !important;
 }
 
-.app.reduced .fox-eye,
-html[data-reduced="true"] .fox-eye,
-.app.reduced .fox-svg.is-tracking .fox-head,
-html[data-reduced="true"] .fox-svg.is-tracking .fox-head,
-.app.reduced .fox-svg.is-dozing .fox-head,
-html[data-reduced="true"] .fox-svg.is-dozing .fox-head,
-.app.reduced .fox-svg.is-nodding .fox-nod,
-html[data-reduced="true"] .fox-svg.is-nodding .fox-nod {
+.app.reduced .fox-svg.is-tracking .fox-img,
+html[data-reduced="true"] .fox-svg.is-tracking .fox-img,
+.app.reduced .fox-svg.is-dozing .fox-img,
+html[data-reduced="true"] .fox-svg.is-dozing .fox-img,
+.app.reduced .fox-svg.is-nodding .fox-img,
+html[data-reduced="true"] .fox-svg.is-nodding .fox-img {
   transform: none !important;
 }
 
@@ -4876,8 +4966,8 @@ html[data-reduced="true"] .fox-svg.is-nodding .fox-nod {
 /* 逐帧走路在「减少动态效果」下退化成静态小动物。 */
 .app.reduced .wizard-walk .walking-fox,
 html[data-reduced="true"] .wizard-walk .walking-fox,
-.app.reduced .fox-svg.is-walking .fox-leg,
-html[data-reduced="true"] .fox-svg.is-walking .fox-leg {
+.app.reduced .fox-svg.is-walking .fox-img,
+html[data-reduced="true"] .fox-svg.is-walking .fox-img {
   animation: none !important;
   transform: none !important;
 }
@@ -4903,7 +4993,7 @@ html[data-reduced="true"] .fox-svg.is-walking .fox-leg {
   .listening-rings span,
   .wizard-rings span,
   .wizard-walk .walking-fox,
-  .fox-svg.is-walking .fox-leg,
+  .fox-svg.is-walking .fox-img,
   .typing span,
   .offer-card,
   .message-row,
@@ -4914,8 +5004,7 @@ html[data-reduced="true"] .fox-svg.is-walking .fox-leg {
   .item-editor,
   .item-editor-layer,
   .mountains,
-  .typing-fox .fox-eye,
-  .typing-fox .fox-head {
+  .typing-fox .fox-img {
     animation: none !important;
   }
 
