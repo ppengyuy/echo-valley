@@ -1112,13 +1112,6 @@ export default function App() {
           ) : null}
         </main>
 
-        <footer className="app-foot">
-          <p>{COPY.footer}</p>
-          <p className="app-foot-note">
-            {mode === 'local' ? '本地珍藏已开启：内容存在本机，记得定期导出备份。' : '会话模式：关掉这一页，新写下的回音就散了。'}
-          </p>
-        </footer>
-
         <nav className="mobile-nav" aria-label="在山谷与小路的切换">
           <button
             type="button"

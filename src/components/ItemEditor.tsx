@@ -51,6 +51,12 @@ export function ItemEditor({
   const [minutes, setMinutes] = useState(item.planned_minutes);
   const [status, setStatus] = useState<PlanStatus>(item.status);
   const [date, setDate] = useState(item.start_date);
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [viewMonth, setViewMonth] = useState(() => {
+    const base = fromIso(item.start_date || plan.weekStart);
+    return new Date(base.getFullYear(), base.getMonth(), 1);
+  });
+  const dateRef = useRef<HTMLDivElement>(null);
   const [confirmLetGo, setConfirmLetGo] = useState(false);
   const [confirmPocket, setConfirmPocket] = useState(false);
   const [merging, setMerging] = useState(false);
@@ -102,6 +108,16 @@ export function ItemEditor({
     setClosing(true);
     closeTimer.current = window.setTimeout(() => onClose(), 260);
   };
+
+  // 点日历外面就收起；用 mousedown 避免和日期按钮的 click 抢事件。
+  useEffect(() => {
+    if (!calendarOpen) return;
+    const onOutside = (event: MouseEvent) => {
+      if (!dateRef.current?.contains(event.target as Node)) setCalendarOpen(false);
+    };
+    document.addEventListener('mousedown', onOutside);
+    return () => document.removeEventListener('mousedown', onOutside);
+  }, [calendarOpen]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -193,6 +209,20 @@ export function ItemEditor({
   };
 
   const canSave = !isNew || name.trim().length > 0;
+
+  // 自绘日历：原生 date picker 在这个弹层里会弹到页面左上角，且样式和外框不统一。
+  const monthYear = viewMonth.getFullYear();
+  const monthIndex = viewMonth.getMonth();
+  const leading = (new Date(monthYear, monthIndex, 1).getDay() + 6) % 7;
+  const daysInMonth = new Date(monthYear, monthIndex + 1, 0).getDate();
+  const cells: Array<{ iso: string; day: number } | null> = [
+    ...Array.from({ length: leading }, () => null),
+    ...Array.from({ length: daysInMonth }, (_, index) => {
+      const day = index + 1;
+      return { iso: isoDate(new Date(monthYear, monthIndex, day)), day };
+    }),
+  ];
+  const todayIso = isoDate(new Date());
 
   if (!box) return null;
 
@@ -317,20 +347,92 @@ export function ItemEditor({
       </div>
 
       {isWeek ? (
-        <label className="editor-field">
+        <div className="editor-field editor-date-field" ref={dateRef}>
           <span>{isNew ? '放在哪天' : '挪到哪天'}</span>
-          <input
-            type="date"
-            className="editor-input"
-            value={date}
-            min={plan.weekStart}
-            onChange={(event) => applyDate(event.target.value)}
-          />
+          <div className="editor-date-control">
+          <button
+            type="button"
+            className="editor-input editor-date-button"
+            onClick={() => setCalendarOpen((open) => !open)}
+            aria-haspopup="dialog"
+            aria-expanded={calendarOpen}
+            aria-label={`选择日期，当前 ${date}`}
+          >
+            <span>{shortDate(date)}</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="3.5" y="5" width="17" height="15" rx="3" />
+              <path d="M7.5 3v4M16.5 3v4M3.5 10h17" />
+            </svg>
+          </button>
+          {calendarOpen ? (
+            <div className="editor-calendar" role="dialog" aria-label="选择日期">
+              <div className="editor-calendar-head">
+                <button
+                  type="button"
+                  onClick={() => setViewMonth(new Date(monthYear, monthIndex - 1, 1))}
+                  aria-label="上一个月"
+                >
+                  ‹
+                </button>
+                <strong>{monthYear}年{monthIndex + 1}月</strong>
+                <button
+                  type="button"
+                  onClick={() => setViewMonth(new Date(monthYear, monthIndex + 1, 1))}
+                  aria-label="下一个月"
+                >
+                  ›
+                </button>
+              </div>
+              <div className="editor-calendar-grid" aria-hidden="true">
+                {['一', '二', '三', '四', '五', '六', '日'].map((label) => (
+                  <span key={label}>{label}</span>
+                ))}
+              </div>
+              <div className="editor-calendar-grid">
+                {cells.map((cell, index) =>
+                  cell ? (
+                    <button
+                      key={cell.iso}
+                      type="button"
+                      className={`${cell.iso === date ? 'is-on' : ''} ${
+                        cell.iso === todayIso ? 'is-today' : ''
+                      }`}
+                      disabled={cell.iso < plan.weekStart}
+                      onClick={() => {
+                        applyDate(cell.iso);
+                        setCalendarOpen(false);
+                      }}
+                      aria-label={cell.iso}
+                    >
+                      {cell.day}
+                    </button>
+                  ) : (
+                    <span key={`blank-${index}`} />
+                  ),
+                )}
+              </div>
+              <div className="editor-calendar-foot">
+                <button type="button" onClick={() => setCalendarOpen(false)}>收起</button>
+                <button
+                  type="button"
+                  disabled={todayIso < plan.weekStart}
+                  onClick={() => {
+                    applyDate(todayIso);
+                    setViewMonth(new Date(new Date().getFullYear(), new Date().getMonth(), 1));
+                    setCalendarOpen(false);
+                  }}
+                >
+                  回到今天
+                </button>
+              </div>
+            </div>
+          ) : null}
+          </div>
           <span className="editor-hint">也可以直接把这一周的卡片拖到别的日子。</span>
           {!inThisWeek ? (
             <span className="editor-hint">不在这一周了，会先出现在后面的路上。</span>
           ) : null}
-        </label>
+        </div>
       ) : null}
 
       <label className="editor-field">

@@ -384,7 +384,7 @@ export function MusicPlayer() {
         onClick={() => setOpen((value) => !value)}
       >
         <NoteIcon playing={playing} />
-        <span>{playing ? '正在听' : '听点声音'}</span>
+        <span className="music-top-label">{playing ? '正在听' : '听点声音'}</span>
         {playing ? <i className="music-button-dot" aria-hidden="true" /> : null}
       </button>
 

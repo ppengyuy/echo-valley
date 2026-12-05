@@ -42,6 +42,24 @@ echo-valley-aiworks.zip
 .demo/
 dev.err.log
 dev.log
+.demo-record-*
+scripts/probe*.mjs
+scripts/record-demo*.mjs
+scripts/convert-demo*.mjs
+演示视频/
+
+# 展示仓库不收录的开发 / 录制 / 部署草稿（本地保留，不进入公开仓库）
+README.dev.md
+启动回音谷.bat
+design/
+demo-site/
+scripts/
+docs/01-*.md
+docs/02-*.md
+docs/03-*.md
+docs/06-*.md
+docs/08-*.md
+docs/AI-Works-*.md
 
 # 系统
 .DS_Store

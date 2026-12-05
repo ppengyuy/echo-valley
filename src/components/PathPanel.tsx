@@ -43,6 +43,33 @@ interface PathPanelProps {
 
 const STATUS_ORDER: PlanStatus[] = ['planned', 'doing', 'rest', 'later', 'let_go'];
 
+/**
+ * 路轴和路标共用这一套 viewBox 坐标：SVG 曲线用绝对坐标画，路标用同一坐标换算成百分比定位，
+ * 这样圆点一定落在线上，不会出现“线和字对不上”的问题。
+ */
+const PATH_VIEW = { width: 360, height: 200 } as const;
+const PATH_ANCHORS = {
+  day: { x: 42, y: 170 },
+  week: { x: 124, y: 134 },
+  month: { x: 198, y: 98 },
+  year: { x: 268, y: 60 },
+} as const;
+const PATH_PEAK = { x: 326, y: 24 } as const;
+const PATH_D =
+  'M42 170 C72 158 94 146 124 134 C154 122 174 110 198 98 C222 86 244 74 268 60 C292 46 308 34 326 24';
+
+const anchorStyle = (point: { x: number; y: number }) =>
+  ({
+    '--node-x': `${(point.x / PATH_VIEW.width) * 100}%`,
+    '--node-y': `${(point.y / PATH_VIEW.height) * 100}%`,
+  }) as CSSProperties;
+
+const positionStyle = (point: { x: number; y: number }) =>
+  ({
+    left: `${(point.x / PATH_VIEW.width) * 100}%`,
+    top: `${(point.y / PATH_VIEW.height) * 100}%`,
+  }) as CSSProperties;
+
 export function PathPanel({
   plan,
   onOpenWizard,
@@ -215,30 +242,42 @@ export function PathPanel({
           </div>
 
           <div className="path-map" aria-label="山间小路的路标">
-            <svg className="path-line" viewBox="0 0 360 200" preserveAspectRatio="none" aria-hidden="true">
+            <svg
+              className="path-line"
+              viewBox={`0 0 ${PATH_VIEW.width} ${PATH_VIEW.height}`}
+              preserveAspectRatio="none"
+              aria-hidden="true"
+            >
               <path
-                d="M42 178 C 76 156, 96 150, 120 138 S 170 114, 196 102 S 252 72, 268 52 S 300 26, 322 20"
-                fill="none"
-                stroke="var(--path-line)"
-                strokeWidth="1.1"
-                strokeDasharray="4 6"
-                strokeLinecap="round"
+                className="path-hill hill-back"
+                d="M0 168 C54 138 104 152 158 124 C214 94 266 118 360 76 L360 200 L0 200 Z"
               />
-              <circle cx="322" cy="20" r="3.4" fill="var(--path-line)" />
+              <path
+                className="path-hill hill-front"
+                d="M0 190 C76 164 138 180 208 148 C272 118 322 140 360 112 L360 200 L0 200 Z"
+              />
+              <path className="path-route-halo" d={PATH_D} fill="none" strokeLinecap="round" />
+              <path className="path-route" d={PATH_D} fill="none" strokeLinecap="round" />
+              <circle
+                className="path-peak-dot"
+                cx={PATH_PEAK.x}
+                cy={PATH_PEAK.y}
+                r="3.2"
+                fill="var(--accent)"
+              />
             </svg>
             {footprint ? (
               <>
-                <svg className="path-paw" viewBox="0 0 24 24" aria-hidden="true">
+                <svg className="path-paw" viewBox="0 0 24 24" style={positionStyle(PATH_ANCHORS.day)} aria-hidden="true">
                   <ellipse cx="12" cy="15.6" rx="5.1" ry="4" fill="currentColor" />
                   <circle cx="5.4" cy="9.4" r="1.7" fill="currentColor" />
                   <circle cx="9.4" cy="6.2" r="1.7" fill="currentColor" />
                   <circle cx="14.6" cy="6.2" r="1.7" fill="currentColor" />
                   <circle cx="18.6" cy="9.4" r="1.7" fill="currentColor" />
                 </svg>
-                {day?.note ? <span className="path-paw-dot" aria-hidden="true" /> : null}
               </>
             ) : null}
-            <span className="peak-label">
+            <span className="peak-label" style={positionStyle(PATH_PEAK)}>
               <span aria-hidden="true">山巅</span>
               {plan.goal}
             </span>
@@ -249,6 +288,7 @@ export function PathPanel({
                 <button
                   key={level}
                   type="button"
+                  style={anchorStyle(PATH_ANCHORS[level])}
                   className={`path-node node-${level} node-state-${statusForLevel(level)} ${
                     selected?.plan_id === item.plan_id ? 'is-on' : ''
                   }`}
@@ -319,7 +359,7 @@ export function PathPanel({
             />
           ) : selected ? (
             <div className="node-detail">
-              <p className="node-note">{COPY.nodeNote}</p>
+              <p className="node-note">点一下路标，就能改时间、挪日子，或者回到对话里聊聊它。</p>
               <div className="node-detail-head">
                 <h3>
                   {COPY.planLevel[selected.level]} · {selected.direction}

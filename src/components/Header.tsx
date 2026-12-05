@@ -64,6 +64,19 @@ export function Header({
           </div>
         </WarmTooltip>
 
+        {/* 接入模型是一级功能：与季节设置并列，不再藏在「更多」里。 */}
+        <WarmTooltip content="硅基流动 / 自定义 OpenAI 兼容接口" side="bottom">
+          <button
+            type="button"
+            className={`season-model-button ${modelOn ? 'is-on' : ''}`}
+            onClick={onModelSettings}
+            aria-label={modelOn ? COPY.modelButtonOn : COPY.modelButton}
+          >
+            <span className="season-model-spark" aria-hidden="true">✦</span>
+            <span>{modelOn ? COPY.modelButtonOn : COPY.modelButton}</span>
+          </button>
+        </WarmTooltip>
+
         <MusicPlayer />
 
         <div className="quiet-tools">
@@ -83,14 +96,6 @@ export function Header({
         <details className="more-tools">
           <summary aria-label="更多设置与说明">更多</summary>
           <div className="more-tools-card">
-            <button
-              type="button"
-              className={`more-item ${modelOn ? 'is-on' : ''}`}
-              onClick={onModelSettings}
-            >
-              <span className="more-item-title">{modelOn ? COPY.modelButtonOn : COPY.modelButton}</span>
-              <span className="more-item-desc">连接自己的模型陪聊</span>
-            </button>
             <label className="more-item">
               <span className="more-item-title">{COPY.motionToggle}</span>
               <span className="more-item-desc">让山雾与打字慢下来</span>

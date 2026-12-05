@@ -6,8 +6,11 @@
  * - 山谷舒缓 5 首：Rain on a veranda and t.ogg (PD)、20090610 0 ambience.ogg (PD)、
  *   Shallow small river with stony riverbed.ogg (PD)、Country night noise.ogg (PD)、
  *   On a pebble beach.ogg (PD)
- * - 山间向前 3 首：Relaxing-piano-music-351844.wav (CC0)、Pleasant Moments Piano Roll.ogg (PD)、
+ * - 山间向前 3 首：Relaxing-piano-music-351844 (CC0，压成单声道 MP3)、Pleasant Moments Piano Roll.ogg (PD)、
  *   El Noi de la Mare (guitar).ogg (PD)
+ *
+ * 注：原来的 11MB WAV 会被 CloudBase 网关按 6MB 上限直接 406，浏览器播放失败；
+ * 已压成 830KB 的 MP3，整块响应即可通过，不再依赖 Range 分片。
  *
  * 不推荐、不自动播放、不按情绪切歌——是否听、听哪首，始终由用户决定。
  */
@@ -77,7 +80,7 @@ export const MUSIC_TRACKS: Track[] = [
     name: '慢慢向前',
     desc: '平稳温和的琴声，不催你，只是陪着走',
     group: 'forward',
-    src: audioSrc('relaxing-piano.wav'),
+    src: audioSrc('relaxing-piano.mp3'),
     ambient: false,
   },
   {

@@ -271,6 +271,7 @@ export function ValleyPanel({
             wagKey={(ripple?.key ?? 0) + dragWagKey}
             tracking={tracking}
             dozing={idle}
+            interactive
           />
           {idle ? (
             <button

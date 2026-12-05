@@ -2,6 +2,12 @@
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB",
     "Microsoft YaHei", sans-serif;
   --font-serif: "Songti SC", "Noto Serif SC", "Source Han Serif SC", "SimSun", serif;
+  --fs-minor: 11.5px;
+  --fs-label: 12px;
+  --fs-body: 13px;
+  --fs-text: 14px;
+  --fs-lead: 16px;
+  --fs-title: 24px;
   --radius-panel: 26px;
   --ease-soft: cubic-bezier(0.22, 0.61, 0.36, 1);
 }
@@ -26,6 +32,8 @@ html {
 body {
   margin: 0;
   font-family: var(--font-sans);
+  font-size: var(--fs-text);
+  line-height: 1.65;
   color: var(--ink, #343c36);
   background: #eef2ec;
   -webkit-font-smoothing: antialiased;
@@ -91,8 +99,8 @@ body[data-season="spring"] {
   --panel-strong: #fcfcf7;
   --panel-soft: rgba(246, 248, 241, 0.72);
   --ink: #343d36;
-  --ink-soft: #68736a;
-  --ink-faint: #8b958d;
+  --ink-soft: #5c665e;
+  --ink-faint: #6f7a71;
   --line: rgba(72, 94, 78, 0.15);
   --line-strong: rgba(72, 94, 78, 0.24);
   --accent: #718c7a;
@@ -121,8 +129,8 @@ body[data-season="summer"] {
   --panel-strong: #fcfcf6;
   --panel-soft: rgba(243, 247, 238, 0.74);
   --ink: #313d35;
-  --ink-soft: #647166;
-  --ink-faint: #87948a;
+  --ink-soft: #58645b;
+  --ink-faint: #6c786e;
   --line: rgba(62, 92, 71, 0.16);
   --line-strong: rgba(62, 92, 71, 0.26);
   --accent: #5f8269;
@@ -151,8 +159,8 @@ body[data-season="autumn"] {
   --panel-strong: #fdfbf6;
   --panel-soft: rgba(249, 245, 235, 0.75);
   --ink: #3d3a33;
-  --ink-soft: #746d60;
-  --ink-faint: #948b7c;
+  --ink-soft: #665f53;
+  --ink-faint: #7a7162;
   --line: rgba(103, 91, 72, 0.16);
   --line-strong: rgba(103, 91, 72, 0.26);
   --accent: #93875f;
@@ -181,8 +189,8 @@ body[data-season="winter"] {
   --panel-strong: #fbfcfc;
   --panel-soft: rgba(243, 247, 248, 0.76);
   --ink: #343d41;
-  --ink-soft: #677176;
-  --ink-faint: #8a9599;
+  --ink-soft: #5a666b;
+  --ink-faint: #6e7b7f;
   --line: rgba(70, 90, 99, 0.15);
   --line-strong: rgba(70, 90, 99, 0.25);
   --accent: #7b9099;
@@ -318,6 +326,16 @@ body[data-season="winter"] {
   color: #35342f;
   opacity: 0.82;
   flex: none;
+}
+
+.brand-fox .fox-img {
+  transition: transform 0.4s var(--ease-soft), opacity 0.4s ease;
+}
+
+.brand:hover .brand-fox .fox-img {
+  animation: none;
+  opacity: 1;
+  transform: rotate(-4deg) translateY(-2px) scale(1.06);
 }
 
 .brand-text {
@@ -795,6 +813,150 @@ body[data-season="winter"] {
 }
 
 /* ---------- 刘看山的微动作（官方 3D 形象版） ---------- */
+
+/* 主展示位：可点一下打招呼。按钮复位 + 玻璃气泡 + 呼吸光晕。 */
+.fox-svg.is-interactive {
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.fox-svg.is-interactive:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: 18px;
+}
+
+.fox-svg.is-interactive .fox-img {
+  position: relative;
+  z-index: 1;
+  transition: transform 0.35s var(--ease-soft);
+}
+
+.fox-svg.is-interactive:not(.is-nodding):not(.is-wagging):not(.is-greeting):hover .fox-img {
+  animation: none;
+  transform: rotate(-3deg) translateY(-2px) scale(1.03);
+}
+
+.fox-aura {
+  position: absolute;
+  z-index: 0;
+  left: 50%;
+  bottom: 2%;
+  width: 150%;
+  aspect-ratio: 1;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--accent-faint) 0%, transparent 68%);
+  opacity: 0.5;
+  filter: blur(9px);
+  pointer-events: none;
+  animation: fox-aura 5.2s ease-in-out infinite;
+}
+
+@keyframes fox-aura {
+  0%,
+  100% {
+    opacity: 0.34;
+    transform: translateX(-50%) scale(0.94);
+  }
+  50% {
+    opacity: 0.52;
+    transform: translateX(-50%) scale(1.04);
+  }
+}
+
+.fox-sparkles {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.fox-sparkles i {
+  position: absolute;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--accent);
+  opacity: 0;
+  animation: fox-sparkle 4.2s var(--ease-soft) infinite;
+}
+
+.fox-sparkles i:nth-child(1) {
+  left: 14%;
+  top: 26%;
+  animation-delay: 0.4s;
+}
+
+.fox-sparkles i:nth-child(2) {
+  right: 12%;
+  top: 42%;
+  animation-delay: 1.8s;
+}
+
+.fox-sparkles i:nth-child(3) {
+  left: 24%;
+  bottom: 18%;
+  animation-delay: 3s;
+}
+
+@keyframes fox-sparkle {
+  0%,
+  72%,
+  100% {
+    opacity: 0;
+    transform: translateY(2px) scale(0.6);
+  }
+  82% {
+    opacity: 0.55;
+    transform: translateY(-3px) scale(1);
+  }
+  92% {
+    opacity: 0.18;
+    transform: translateY(-6px) scale(0.7);
+  }
+}
+
+.fox-bubble {
+  position: absolute;
+  z-index: 4;
+  right: calc(100% + 8px);
+  top: 16%;
+  padding: 7px 11px;
+  border: 1px solid var(--glass-stroke);
+  border-radius: 14px 14px 14px 5px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.95), rgba(250, 252, 248, 0.9));
+  box-shadow: inset 0 1px 0 var(--glass-hi), 0 12px 28px -22px var(--shadow-deep);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  font-family: var(--font-serif);
+  font-size: 11.5px;
+  line-height: 1.5;
+  white-space: nowrap;
+  color: var(--ink-soft);
+  opacity: 0;
+  transform: translateX(6px) scale(0.94);
+  transition: opacity 0.28s var(--ease-soft), transform 0.28s var(--ease-soft);
+  pointer-events: none;
+}
+
+.fox-svg.is-greeting .fox-bubble {
+  opacity: 1;
+  transform: translateX(0) scale(1);
+}
+
+.app.reduced .fox-aura,
+.app.reduced .fox-sparkles i,
+html[data-reduced='true'] .fox-aura,
+html[data-reduced='true'] .fox-sparkles i {
+  animation: none;
+  opacity: 0.28;
+}
 
 .fox-svg {
   display: inline-flex;
@@ -1327,21 +1489,7 @@ body[data-season="winter"] {
   padding: 12px 16px;
 }
 
-.typing span {
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: var(--ink-faint);
-  animation: typing 2.2s var(--ease-soft) infinite;
-}
-
-.typing span:nth-child(2) {
-  animation-delay: 0.28s;
-}
-
-.typing span:nth-child(3) {
-  animation-delay: 0.56s;
-}
+/* 「在听」气泡里只有文字，不能套用旧版三点 spinner 的圆点样式。 */
 
 @keyframes typing {
   0%,
@@ -2031,10 +2179,34 @@ html[data-reduced='true'] .relate-line {
   pointer-events: none;
 }
 
+/* 远山只铺一层极淡的绿，给“小路”一个去处，不参与信息层级 */
+.path-hill.hill-back {
+  fill: rgba(178, 205, 184, 0.07);
+}
+
+.path-hill.hill-front {
+  fill: rgba(206, 224, 210, 0.1);
+}
+
+.path-route-halo {
+  stroke: rgba(255, 255, 255, 0.75);
+  stroke-width: 4;
+}
+
+.path-route {
+  stroke: var(--path-line);
+  stroke-width: 1.5;
+  stroke-dasharray: 5 7;
+}
+
+.path-peak-dot {
+  opacity: 0.75;
+}
+
 .peak-label {
   position: absolute;
-  right: 6px;
-  top: 1px;
+  transform: translate(-88%, -100%);
+  margin-top: -8px;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
@@ -2055,8 +2227,7 @@ html[data-reduced='true'] .relate-line {
 
 .path-paw {
   position: absolute;
-  left: 20%;
-  bottom: 2%;
+  margin: -10px 0 0 -10px;
   width: 20px;
   height: 20px;
   color: var(--accent);
@@ -2082,31 +2253,30 @@ html[data-reduced='true'] .relate-line {
   }
 }
 
-.path-paw-dot {
-  position: absolute;
-  left: calc(20% + 17px);
-  bottom: 9%;
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: var(--accent);
-  opacity: 0.45;
-  pointer-events: none;
-}
-
 .path-node {
+  --node-shift: 11.5px; /* 边框 1 + 左内边距 6 + 圆点半径 4.5 */
   position: absolute;
+  left: var(--node-x);
+  top: var(--node-y);
+  transform: translate(calc(-1 * var(--node-shift)), -50%);
   z-index: 2;
   display: flex;
   align-items: center;
   gap: 6px;
   padding: 4px 6px;
+  border: 1px solid transparent;
   border-radius: 999px;
   font-size: 10px;
-  color: var(--ink-faint);
+  color: var(--ink-soft);
   transition: color 0.35s ease, background 0.35s ease;
   white-space: nowrap;
   touch-action: manipulation;
+}
+
+.node-label {
+  font-size: 10.5px;
+  letter-spacing: 0.02em;
+  color: var(--ink-soft);
 }
 
 /* 路标本身很小，向外扩一圈看不见的可点区域，触屏也更容易点中。 */
@@ -2170,25 +2340,7 @@ html[data-reduced='true'] .relate-line {
   opacity: 0.8;
 }
 
-.node-year {
-  left: 71%;
-  top: 14%;
-}
-
-.node-month {
-  left: 52%;
-  top: 42%;
-}
-
-.node-week {
-  left: 31%;
-  top: 66%;
-}
-
-.node-day {
-  left: 8%;
-  top: 84%;
-}
+/* 路标坐标来自 PathPanel 的 PATH_ANCHORS，与 SVG 曲线共用一套 viewBox。 */
 
 .node-detail {
   margin-top: 4px;
@@ -2308,6 +2460,10 @@ html[data-reduced='true'] .relate-line {
 
 .node-module .node-fields > div {
   grid-column: auto;
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 12px;
 }
 
 .module-note-label {
@@ -2321,7 +2477,7 @@ html[data-reduced='true'] .relate-line {
   font-size: 10px;
   letter-spacing: 0.06em;
   color: var(--ink-faint);
-  margin-bottom: 2px;
+  margin-bottom: 0;
 }
 
 .node-fields dd {
@@ -4308,8 +4464,16 @@ html[data-reduced='true'] .relate-line {
 }
 
 .typing-text {
+  flex: none;
+  width: auto;
+  height: auto;
+  border-radius: 0;
+  background: none;
+  animation: none;
   font-size: 10.5px;
   letter-spacing: 0.14em;
+  line-height: 1.4;
+  white-space: nowrap;
   color: var(--ink-faint);
 }
 
@@ -4426,11 +4590,11 @@ html[data-reduced='true'] .relate-line {
 @keyframes node-in {
   from {
     opacity: 0;
-    transform: translateY(4px) scale(0.96);
+    transform: translate(calc(-1 * var(--node-shift)), calc(-50% + 4px)) scale(0.96);
   }
   to {
     opacity: 1;
-    transform: none;
+    transform: translate(calc(-1 * var(--node-shift)), -50%);
   }
 }
 
@@ -6060,6 +6224,13 @@ html[data-reduced='true'] .music-button-dot {
 .app.reduced .music-panel,
 html[data-reduced='true'] .music-panel {
   animation: none;
+}
+
+@media (max-width: 420px) {
+  /* 窄屏只留音符图标，标题让给「接入模型」和设置，避免顶栏挤成一排小字 */
+  .music-top-label {
+    display: none;
+  }
 }
 
 @media (max-width: 720px) {
@@ -9817,5 +9988,724 @@ html[data-reduced='true'] .message-tools {
 @media (max-height: 520px) {
   html.kb-open .mobile-nav {
     display: none;
+  }
+}
+
+/* ============================================================
+   玻璃拟态视觉系统（参考「微光」，保留回音谷治愈绿主调）
+   设计原则：磨砂玻璃 + 白色半透明描边 + 顶部高光 + 柔和投影；
+   九色 pastel 只做点缀，主色仍是山谷绿；字阶靠透明度分层。
+   ============================================================ */
+
+:root {
+  --glass-radius: 23px;
+  --glass-blur: 20px;
+  --glass-stroke: rgba(255, 255, 255, 0.78);
+  --glass-hi: rgba(255, 255, 255, 0.96);
+  --pastel-blue: #d6e4f3;
+  --pastel-yellow: #f2e8bd;
+  --pastel-mint: #d0e6d5;
+  --pastel-peach: #f4dac9;
+  --pastel-pink: #f5d7e2;
+  --pastel-lavender: #ded6f0;
+  --pastel-celadon: #d2e8e3;
+  --pastel-grey: #e4e8e5;
+}
+
+/* 底景：极淡网格 + 柔和 pastel 光斑，给磨砂玻璃「透」出层次 */
+.app::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  pointer-events: none;
+  background-image:
+    linear-gradient(to right, rgba(88, 110, 94, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(88, 110, 94, 0.055) 1px, transparent 1px);
+  background-size: 26px 26px;
+  -webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.92), rgba(0, 0, 0, 0.42) 72%, transparent);
+  mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.92), rgba(0, 0, 0, 0.42) 72%, transparent);
+}
+
+.sky::before {
+  opacity: 0.56;
+  filter: blur(38px);
+  background:
+    radial-gradient(36% 40% at 12% 16%, var(--pastel-blue) 0%, transparent 72%),
+    radial-gradient(32% 36% at 86% 10%, var(--pastel-yellow) 0%, transparent 74%),
+    radial-gradient(40% 42% at 82% 82%, var(--pastel-mint) 0%, transparent 72%),
+    radial-gradient(38% 38% at 16% 80%, var(--pastel-lavender) 0%, transparent 74%);
+}
+
+/* 顶栏：把入口收进一条玻璃工具带，层级比内容低一级 */
+.topbar {
+  align-items: center;
+  /* 顶栏里的音乐面板/更多菜单要能盖住下方内容面板；backdrop-filter 会生成层叠上下文，
+     所以整条顶栏必须显式抬到内容之上。 */
+  position: relative;
+  z-index: 50;
+}
+
+.top-actions {
+  gap: 8px;
+  padding: 5px 9px;
+  border: 1px solid var(--glass-stroke);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.4);
+  box-shadow:
+    inset 0 1px 0 var(--glass-hi),
+    0 14px 34px -26px var(--shadow-deep);
+  backdrop-filter: blur(var(--glass-blur)) saturate(1.2);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.2);
+}
+
+.brand-text h1 {
+  font-weight: 500;
+  letter-spacing: 0.045em;
+}
+
+.brand-text p {
+  opacity: 0.62;
+}
+
+/* 一级功能：接入模型与季节设置并列 */
+.season-model-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border: 1px solid var(--glass-stroke);
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.7), rgba(238, 246, 235, 0.46));
+  box-shadow:
+    inset 0 1px 0 var(--glass-hi),
+    0 10px 24px -20px var(--shadow-deep);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: var(--ink-soft);
+  font-size: 11.5px;
+  white-space: nowrap;
+  transition: background 0.3s ease, color 0.3s ease, transform 0.3s var(--ease-soft);
+}
+
+.season-model-button:hover {
+  transform: translateY(-1px);
+  color: var(--accent-deep);
+}
+
+.season-model-button.is-on {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.76), var(--pastel-mint));
+  border-color: rgba(255, 255, 255, 0.9);
+  color: var(--accent-deep);
+}
+
+.season-model-spark {
+  color: var(--accent);
+  font-size: 11px;
+  line-height: 1;
+}
+
+/* 两块主面板：更明显的磨砂玻璃，而不是接近纯白的纸 */
+.panel {
+  border: 1px solid var(--glass-stroke);
+  border-radius: var(--glass-radius);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.6) 0%, rgba(250, 253, 249, 0.34) 100%);
+  box-shadow:
+    0 26px 64px -36px var(--shadow-deep),
+    inset 0 1px 0 var(--glass-hi),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.32);
+  backdrop-filter: blur(var(--glass-blur)) saturate(1.22);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.22);
+}
+
+/* 字阶靠透明度：标题实、正文次、注释半透明 */
+.eyebrow,
+.season-line,
+.path-meta,
+.footprint,
+.path-footer,
+.composer-hint,
+.app-foot,
+.music-eyebrow,
+.capacity-text,
+.week-footnote,
+.node-note,
+.editor-hint {
+  opacity: 0.62;
+}
+
+.panel-head h2 {
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+
+/* 内部卡片：同一套玻璃语言，圆角 23px、白色描边、微叠压 */
+.node-detail,
+.echo-row,
+.item-editor,
+.ghost-plan,
+.offer-card,
+.export-option,
+.editor-idea-box,
+.music-panel {
+  border: 1px solid var(--glass-stroke);
+  border-radius: var(--glass-radius);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.64), rgba(255, 255, 255, 0.4));
+  box-shadow:
+    0 16px 40px -30px var(--shadow-deep),
+    inset 0 1px 0 var(--glass-hi);
+  backdrop-filter: blur(16px) saturate(1.16);
+  -webkit-backdrop-filter: blur(16px) saturate(1.16);
+}
+
+/* 两块主面板各带一点 pastel 底色：玻璃感来自底色透出，而不是纯白纸 */
+.path-panel {
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.62) 0%, rgba(222, 238, 229, 0.4) 100%);
+}
+
+.valley-panel {
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.62) 0%, rgba(228, 238, 248, 0.36) 100%);
+}
+
+/* 音乐面板是密集列表，底要更实一点，否则背后的字会透出来 */
+.music-panel {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.95), rgba(250, 252, 248, 0.91));
+}
+
+/* 山间小路：地图像一张随手贴上去的磨砂小卡，路标是 pastel 玻璃胶囊 */
+.path-map {
+  border: 1px solid rgba(255, 255, 255, 0.68);
+  border-radius: var(--glass-radius);
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.5), rgba(223, 236, 245, 0.28));
+  box-shadow: inset 0 1px 0 var(--glass-hi);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.node-preview {
+  border: 1px solid var(--glass-stroke);
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.94), rgba(250, 252, 248, 0.9));
+  box-shadow: inset 0 1px 0 var(--glass-hi), 0 16px 36px -28px var(--shadow-deep);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+/* 微旋转 ±1°：像随手贴上去的卡片，不影响拖拽与对齐 */
+.node-detail {
+  transform: rotate(-0.35deg);
+}
+
+.echo-row:nth-child(4n + 2) {
+  transform: rotate(0.18deg);
+}
+
+.echo-row:nth-child(4n + 4) {
+  transform: rotate(-0.18deg);
+}
+
+.echo-row:hover {
+  transform: rotate(0);
+}
+
+/* 九色 pastel 只做状态点缀，不抢治愈绿主调 */
+.entry-nav button.is-on,
+.chip.is-on,
+.segmented button.is-on,
+.tag-pill.is-on {
+  border-color: rgba(255, 255, 255, 0.86);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.72), var(--pastel-mint));
+  color: var(--accent-deep);
+  box-shadow: inset 0 1px 0 var(--glass-hi);
+}
+
+.pinned-mark,
+.status-doing {
+  background: var(--pastel-mint);
+  border-color: rgba(255, 255, 255, 0.8);
+  color: var(--accent-deep);
+}
+
+.status-rest {
+  background: var(--pastel-blue);
+  border-color: rgba(255, 255, 255, 0.8);
+}
+
+.status-later {
+  background: var(--pastel-yellow);
+  border-color: rgba(255, 255, 255, 0.8);
+}
+
+.status-let_go {
+  background: var(--pastel-grey);
+}
+
+/* 回音卡：置顶=薄荷，镜像=薰衣草，石子=蜜桃，极淡一层 */
+.echo-row.is-pinned {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.68), var(--pastel-mint));
+}
+
+.echo-row:has(.mirror-mark) {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.68), var(--pastel-lavender));
+}
+
+.echo-row:has(.echo-tag) .echo-tag {
+  background: var(--pastel-celadon);
+  border-color: rgba(255, 255, 255, 0.8);
+  color: var(--ink-soft);
+}
+
+/* 对话气泡：保留一角尖角，但换成磨砂玻璃 */
+.bubble.assistant {
+  border: 1px solid var(--glass-stroke);
+  border-radius: 17px 17px 17px 6px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.72), rgba(255, 255, 255, 0.5));
+  box-shadow:
+    inset 0 1px 0 var(--glass-hi),
+    0 12px 32px -26px var(--shadow-deep);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.bubble.user {
+  border-radius: 17px 17px 6px 17px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.68), var(--pastel-mint));
+}
+
+.composer-box {
+  border: 1px solid var(--glass-stroke);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.56);
+  box-shadow: inset 0 1px 0 var(--glass-hi);
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+}
+
+.send-button {
+  background: linear-gradient(145deg, var(--accent), var(--accent-deep));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.38), 0 8px 18px -12px var(--shadow-deep);
+}
+
+/* 山间小路：路标做成小玻璃胶囊，节点圆点带 pastel 光晕 */
+.path-node {
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.34);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.path-node:hover,
+.path-node.is-on {
+  border-color: var(--glass-stroke);
+  background: rgba(255, 255, 255, 0.68);
+  box-shadow: inset 0 1px 0 var(--glass-hi);
+}
+
+.node-dot {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 4px rgba(220, 236, 223, 0.55);
+}
+
+/* 弹层与底部导航同一套玻璃 */
+.modal {
+  border: 1px solid var(--glass-stroke);
+  border-radius: 24px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.9), rgba(250, 252, 248, 0.82));
+  box-shadow:
+    0 40px 100px -44px var(--shadow-deep),
+    inset 0 1px 0 var(--glass-hi);
+  backdrop-filter: blur(26px) saturate(1.2);
+  -webkit-backdrop-filter: blur(26px) saturate(1.2);
+}
+
+@media (max-width: 980px) {
+  .mobile-nav {
+    border-color: var(--glass-stroke);
+    background: rgba(255, 255, 255, 0.62);
+    box-shadow:
+      inset 0 1px 0 var(--glass-hi),
+      0 16px 42px -20px var(--shadow-deep);
+    backdrop-filter: blur(var(--glass-blur)) saturate(1.2);
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.2);
+  }
+
+  .mobile-nav button.is-on {
+    border-radius: 999px;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.76), var(--pastel-mint));
+    box-shadow: inset 0 1px 0 var(--glass-hi);
+    color: var(--accent-deep);
+  }
+
+  .top-actions {
+    border-radius: 18px;
+    padding: 3px 5px;
+  }
+}
+
+@media (max-width: 560px) {
+  .top-actions {
+    padding: 2px 4px;
+  }
+
+  .brand-text h1 {
+    font-size: 18px;
+  }
+
+  .season-model-button {
+    padding: 5px 9px;
+    font-size: 10.5px;
+  }
+
+  .panel {
+    border-radius: 21px;
+  }
+
+  .node-detail {
+    transform: none;
+  }
+}
+
+/* ---------- 自绘日期选择：不再用原生 date picker，避免弹层跑到页面左上角 ---------- */
+.editor-date-field {
+  position: relative;
+}
+
+.editor-date-control {
+  position: relative;
+}
+
+.editor-date-button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+
+.editor-date-button svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  opacity: 0.55;
+}
+
+.editor-date-button[aria-expanded='true'] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-faint);
+}
+
+.editor-calendar {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 248px;
+  padding: 10px;
+  border: 1px solid var(--glass-stroke);
+  border-radius: 16px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.97), rgba(250, 252, 248, 0.94));
+  box-shadow: inset 0 1px 0 var(--glass-hi), 0 20px 40px -28px var(--shadow-deep);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  animation: calendar-in 0.24s var(--ease-soft) both;
+}
+
+@keyframes calendar-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.editor-calendar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.editor-calendar-head strong {
+  font-family: var(--font-serif);
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--ink);
+}
+
+.editor-calendar-head button,
+.editor-calendar-foot button {
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.7);
+  font-size: 11px;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.editor-calendar-head button:hover,
+.editor-calendar-foot button:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent-deep);
+}
+
+.editor-calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+}
+
+.editor-calendar-grid > span {
+  padding: 4px 0;
+  font-size: 10px;
+  text-align: center;
+  color: var(--ink-faint);
+}
+
+.editor-calendar-grid > button {
+  width: 100%;
+  aspect-ratio: 1;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  font-size: 11px;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.editor-calendar-grid > button:hover:not(:disabled) {
+  background: var(--pastel-mint);
+  color: var(--accent-deep);
+}
+
+.editor-calendar-grid > button.is-today:not(.is-on) {
+  border-color: var(--line-strong);
+}
+
+.editor-calendar-grid > button.is-on {
+  border-color: rgba(255, 255, 255, 0.85);
+  background: var(--accent);
+  color: #fff;
+}
+
+.editor-calendar-grid > button:disabled {
+  opacity: 0.28;
+  cursor: not-allowed;
+}
+
+.editor-calendar-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 9px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+}
+
+/* ---------- 展示向字体层级：统一字号、字重、行高与间距 ---------- */
+.brand-text h1 {
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 1.25;
+  letter-spacing: 0.02em;
+}
+
+.brand-divider,
+.brand-sub {
+  font-size: 13.5px;
+}
+
+.brand-text p {
+  font-size: 12.5px;
+  line-height: 1.5;
+  letter-spacing: 0.01em;
+  opacity: 1;
+}
+
+.season-dot,
+.season-model-button,
+.quiet-tools .text-button,
+.top-actions .text-button,
+.text-button.small {
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+.season-model-button span:last-child,
+.music-top-label {
+  font-size: 12.5px;
+}
+
+.more-item-title {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.more-item-desc,
+.more-boundary,
+.editor-hint {
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--ink-soft);
+  opacity: 1;
+}
+
+.panel-head h2 {
+  font-size: 24px;
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: 0.02em;
+}
+
+.eyebrow {
+  font-size: 11.5px;
+  line-height: 1.5;
+  letter-spacing: 0.16em;
+  color: var(--ink-soft);
+}
+
+.season-line,
+.path-meta,
+.node-note,
+.footprint,
+.week-footnote,
+.capacity-text,
+.path-export-note {
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--ink-soft);
+  opacity: 1;
+}
+
+.path-meta {
+  font-size: 12.5px;
+}
+
+.node-label,
+.week-date,
+.week-task-name,
+.status-pill,
+.status-hint,
+.editor-status-button {
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.week-task-name {
+  font-size: 12.5px;
+}
+
+.week-date em,
+.week-minutes,
+.node-module-title,
+.node-fields dt,
+.node-fields dd,
+.module-note-label,
+.capacity-lead,
+.buffer-note {
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--ink-soft);
+}
+
+.peak-label span {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--ink-soft);
+}
+
+.thread-date,
+.message-tool,
+.quick-label,
+.hint-desktop,
+.composer-foot-note,
+.nav-count,
+.app-foot-note {
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--ink-soft);
+  opacity: 1;
+}
+
+.bubble.assistant,
+.bubble.user,
+.message-text {
+  font-size: 14px;
+  line-height: 1.75;
+}
+
+.chip,
+.quiet-chip {
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.note-input,
+.editor-input,
+.composer-box textarea {
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+/* 页脚与输入区底部重复的安慰性小字不再占位，核心提示保留在输入区上方。 */
+.app-foot {
+  display: none;
+}
+
+@media (max-width: 720px) {
+  .brand-text h1 {
+    font-size: 18px;
+  }
+
+  .brand-divider,
+  .brand-sub {
+    font-size: 12.5px;
+  }
+
+  .brand-text p {
+    font-size: 12px;
+  }
+
+  .panel-head h2 {
+    font-size: 21px;
+  }
+
+  .eyebrow,
+  .path-meta,
+  .season-line {
+    font-size: 11.5px;
+  }
+
+  .season-dot,
+  .season-model-button,
+  .quiet-tools .text-button,
+  .top-actions .text-button,
+  .text-button.small {
+    font-size: 12px;
+  }
+
+  .more-item-desc,
+  .more-boundary,
+  .editor-hint {
+    font-size: 11.5px;
+  }
+
+  .node-label,
+  .week-date,
+  .week-task-name,
+  .status-pill {
+    font-size: 11.5px;
   }
 }
