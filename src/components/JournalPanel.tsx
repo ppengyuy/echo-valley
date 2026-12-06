@@ -47,7 +47,7 @@ interface JournalPanelProps {
 
 const PAGES: Array<{ id: Exclude<Page, 'home'>; name: string; desc: string; mark: string }> = [
   { id: 'clues', name: '我怎么学', desc: '选几组日常情境，看看自己更习惯什么方式', mark: '01' },
-  { id: 'usage', name: '我的用法', desc: '把线索拼成一份给自己的用法', mark: '02' },
+  { id: 'usage', name: '我的用法', desc: '按线索写一份学习上的用法', mark: '02' },
   { id: 'footprint', name: '走过的脚印', desc: '按天、月、年看看自己留下了什么', mark: '03' },
   { id: 'anchor', name: '为什么出发', desc: '写下一句原因，让刘看山帮你拆一拆', mark: '04' },
   { id: 'boundary', name: '使用说明', desc: '几件不必勉强自己和别人的事', mark: '05' },
@@ -92,7 +92,7 @@ function SourceTag({ source }: { source?: JournalSource }) {
   if (!source) return null;
   return (
     <span className={`journal-source ${source === 'model' ? 'is-model' : 'is-local'}`}>
-      {source === 'model' ? '刘看山整理' : '本地版本'}
+      {source === 'model' ? '你接的模型整理' : '本地版本'}
     </span>
   );
 }
@@ -127,7 +127,7 @@ export function JournalPanel({
   /**
    * 所有生成共用一个壳：忙时禁用、失败不弹错、结果由调用方落库。
    * 只走用户自己接的模型（不经过知乎直答）：没填 Key 就直接用本地。
-   * 10 秒竞速：模型偶尔慢，超过就先用本地，不让用户干等；来源如实记下来。
+   * 20 秒竞速：和模型请求自身的超时对齐，别让稍慢一点的真实分析被提前掐断；来源如实记下来。
    */
   const run = useCallback(
     async (
@@ -142,7 +142,7 @@ export function JournalPanel({
         if (modelOn && hasRuntimeKey()) {
           text = await Promise.race([
             work(),
-            new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 10000)),
+            new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 20000)),
           ]);
         }
         apply(text ?? local(), text ? 'model' : 'local');
@@ -183,6 +183,7 @@ export function JournalPanel({
     run(
       () =>
         generateUsageGuide(
+          clueScenes(journal.clues),
           journal.clueText ?? localClueLine(journal.clues),
           journal.anchor,
           personal,
@@ -287,6 +288,9 @@ export function JournalPanel({
   const inputNote = (
     <p className="journal-input-note">
       {personal.summary}
+      {modelOn && hasRuntimeKey()
+        ? ' 接了模型时，这一版会由你接的模型读完这些再写。'
+        : ' 现在没接模型，会用本地写好的版本。'}
     </p>
   );
 
@@ -315,7 +319,7 @@ export function JournalPanel({
           </div>
           <p className="journal-foot">
             {modelOn
-              ? '这一页由刘看山整理；每条结果都标着来源，接不上模型时也能用本地版本走完。'
+              ? '每条结果都标着来源：接了模型是「你接的模型整理」，没接就是「本地版本」；接不上也能走完。'
               : '现在是本地版本，接上模型后这些页面会多一句更贴合你的说法。'}
           </p>
         </>
@@ -368,7 +372,7 @@ export function JournalPanel({
               <p>{journal.clueText}</p>
               <p className="journal-result-hint">这是线索，不是定论。用一周看看，不合适随时回来改。</p>
               <button type="button" className="text-button small" onClick={() => go('usage')}>
-                用这组线索拼一份自己的用法 →
+                用这组线索写一份学习用法 →
               </button>
             </div>
           ) : null}
@@ -386,29 +390,29 @@ export function JournalPanel({
       {page === 'usage' ? (
         <div className="journal-page">
           <p className="journal-page-note">
-            把线索、你想去的方向和你写下的记录，拼成几件现在就能做的小事。每一条都可以试试，也可以不用。
+            从你选到的觉察线索出发，想想你学进去靠什么、容易在哪儿卡住，再写几件现在就能试的学习做法。都是参考，不合适就回去改线索。
           </p>
           {inputNote}
           <div className="journal-actions">
             <button type="button" className="button primary" onClick={() => void buildUsage()} disabled={busy}>
-              {busy ? '正在拼这一页……' : '拼一份我的用法'}
+              {busy ? '正在读线索、写这一页……' : '按线索写我的用法'}
             </button>
           </div>
           {journal.usageText ? (
             <div className="journal-result">
               <p className="journal-result-label">
-                给你的用法 <SourceTag source={journal.sources.usage} />
+                给你的学习用法 <SourceTag source={journal.sources.usage} />
               </p>
               {journal.usageText.split('\n').map((line, i) => (
                 <p className="journal-usage-line" key={`${i}-${line}`}>{line}</p>
               ))}
-              <p className="journal-result-hint">都是可以试试的小动作，不打分、不打卡，也不要求你全做。</p>
+              <p className="journal-result-hint">这些是从你的线索推出来的，不是标准答案；不打分、不打卡，也不要求你全做。</p>
               <button type="button" className="text-button small" onClick={() => go('clues')}>
                 改一改线索 →
               </button>
             </div>
           ) : (
-            <p className="journal-empty">还没拼过。先选几组线索，或直接点上面这一下用通用版本。</p>
+            <p className="journal-empty">还没写过。先选几组线索，或直接点上面这一下用本地版本。</p>
           )}
         </div>
       ) : null}

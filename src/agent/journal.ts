@@ -47,9 +47,11 @@ const BLOCK = [
  */
 function secondPerson(raw: string): string {
   return raw
-    .replace(/该用户|该备考者|该同学|该生|这位同学|当事人|用户|他|她/g, '你')
-    .replace(/你的们/g, '你们')
-    .replace(/你自己/g, '你自己');
+    .replace(/该用户|该备考者|该同学|该生|这位同学|这位备考者|当事人|用户/g, '你')
+    // 只归一独立成词的第三人称，别把「其他 / 他们」里不是人称的字也换掉。
+    .replace(/(^|[，。；、\s（(])他(?=[，。；、\s）)]|$)/g, '$1你')
+    .replace(/(^|[，。；、\s（(])她(?=[，。；、\s）)]|$)/g, '$1你')
+    .replace(/你的们/g, '你们');
 }
 
 /** 统一清洗：去 Markdown 与编号、压成一段、归一人称、拦住不合格词。 */
@@ -63,11 +65,13 @@ function tidy(raw: string, maxLen: number): string | null {
     .trim();
   if (!clean || clean.length > maxLen) return null;
   if (BLOCK.some((word) => clean.includes(word))) return null;
-  // 「你是 XX 型」这类定性、以及替人下判断的说法，归一后仍要拦。
+  // 只拦「你是 XX 型 / 你属于 XX」这类定性；别把「你是在……」也一起丢掉，
+  // 否则稍长一点的自然分析会被整段掐掉，只剩短模板句。
+  if (/你是[\u4e00-\u9fa5]{1,6}型|你属于[\u4e00-\u9fa5]{1,6}(型|类|人)/.test(clean)) return null;
   if (/[\u4e00-\u9fa5]{2,4}型[，。、]/.test(clean)) return null;
-  if (/你是|你属于|你是那种|诊断|评估/.test(clean)) return null;
+  if (/诊断|评估/.test(clean)) return null;
   if (/[：:]$/.test(clean)) return null;
-  if (/他|她|该生|此人|这位|用户/.test(clean)) return null;
+  if (/该生|此人|这位|用户/.test(clean)) return null;
   return clean;
 }
 
@@ -84,32 +88,41 @@ async function ask(system: string, user: string): Promise<string | null> {
 
 /* ---------- 1. 我怎么学：线索描述 ---------- */
 
-const CLUE_GUARD = `你在帮备考的人把「他选的具体情境」和「他自己写下的记录」对在一起，拼成一句温和的参考线索。
-线索只是参考，不是测评结论，更不是人格标签。
-只输出 2–3 句，不超过 130 字，用「你选到的是……而你写下的……更像是……先用一周看看准不准」这类不确定口吻，全程用「你」。
-第一句点出他选到的具体做法（画成图、读出声、讲给别人听、先做题等）；若记录里有和它吻合或相矛盾的真实例子，第二句轻轻点出来；最后一句留一句观察方向。
-不要出分数、不要「你是 XX 型 / 你属于」这类定性、不要诊断、不要推荐资料或课程、不要鼓励口号。
-不要编号、不要 Markdown、不要解释你在做什么。`;
+const CLUE_GUARD = `你在帮一个备考的人读懂自己：把他「在几组情境里选到的做法」和「他自己写下的话、排过的事」放在一起看，找出一个他自己能核对的观察。
+
+先真的做分析：这些选择凑在一起，指向他学进去时靠的是什么、容易在哪儿卡住？他写下的记录里，有没有哪一句正好印证这个指向，或者和它不太一样？把这种关系说出来，而不是把选项复述一遍。
+再写成 2–3 句自然的中文，像懂他的人在轻声说，用「你」，可以用「好像 / 也许 / 看起来」这类不确定的词。句子之间要有推导关系，不要三句各说各的。
+
+不要出分数、不要「你是 XX 型 / 你属于」这类定性、不要诊断、不要贴标签、不要推荐资料或课程、不要鼓励口号。
+不要编号、不要 Markdown、不要写「基于以上分析」这类话、不要照抄「你选到的是……而你写下的……更像是……」这种句式。
+不要解释你做了什么分析，只把读到的那点东西说出来。`;
 
 /** 把用户选的具体情境连同他的真实记录，写成一句可核对的线索；全没选时返回 null。 */
 export async function generateClueLine(scenes: string[], personal: PersonalContext): Promise<string | null> {
   if (!scenes.length) return null;
   return ask(
     CLUE_GUARD,
-    withPersonal(`你选到的情境是：${scenes.join('；')}。请写成一句参考线索。`, personal),
+    withPersonal(`你选到的情境是：${scenes.join('；')}。请写成 2–3 句参考线索。`, personal),
   );
 }
 
 /* ---------- 2. 我的用法：个性化说明书 ---------- */
 
-const USAGE_GUARD = `你在帮备考的人，把「他选到的线索」「他写下的原因」和「他自己排过、写过的记录」拼成一份给自己的用法。
-每条动作必须落到他记录里真实出现过的事：他排过的那件事、他写过的那句话、他卡住的那个节点；不要用对谁都成立的通用建议。
-只写现在就能做的小动作，例如「把那件事画成小图」「把写过的那句读出声」「先做一道题再回头」「在那个留白格先歇一歇」「把视线挪回自己这一页」。
-只输出 3–5 条，每条一句话、不超过 40 字，全部用「可以试试 / 不妨 / 先」这类口吻，全程用「你」或无人称，把选择交回给他。
-不要出分数、不要贴标签、不要诊断、不要推荐资料课程或报班、不要承诺提分或上岸、不要鼓励口号。
-不要编号、不要 Markdown、不要小标题。`;
+const USAGE_GUARD = `你在给一个备考的人写一份「按他自己觉察线索来的学习用法」。
+
+输入里有他在几组情境里选到的做法、由这些做法读出的线索、他写下的原因，以及他最近的回音和安排。
+先想清楚：这些线索凑在一起，说明他学进去靠什么、容易在哪儿卡住？由此出发，现在最值得试的几种**学习上的做法**是什么？
+再写 3–4 条，每条都要能看出是从哪条线索推出来的：线索指向「先看见结构」，就给一条和整理结构有关的做法；线索指向「一比就慌」，就给一条和把注意力收回自己这边的做法。不要给对谁都成立的通用建议。
+
+写法要求：
+- 用自然的中文，像懂他的人在商量；不要每条都用「不妨 / 可以试试 / 先」开头，不要命令、不要口号。
+- 可以轻轻提到他记录里的一件事让做法落地，但不要硬塞日期、格子编号、原话碎片，更不要为了「落到记录」把句子写得莫名其妙。
+- 允许一条里带一点点「因为……所以先……」的推导，让人看得出这是为他想的，不是套模板。
+- 不写空泛的照顾型建议（多喝水、早点睡、放平心态），不写诊断、标签、分数、提分或上岸的承诺。
+- 只输出这 3–4 条，每条一句，不要编号、不要 Markdown、不要小标题、不要解释你为什么这么写。`;
 
 export async function generateUsageGuide(
+  scenes: string[],
   clueLine: string,
   anchor: string | null,
   personal: PersonalContext,
@@ -121,9 +134,10 @@ export async function generateUsageGuide(
         role: 'user',
         content: withPersonal(
           [
-            `你选到的线索：${clueLine}`,
+            scenes.length ? `你在几组情境里选到的做法：${scenes.join('；')}` : '',
+            `由这些做法读出的线索：${clueLine}`,
             anchor ? `你自己写下的原因：${anchor}` : '',
-            '请写成 3–5 条给自己的用法，每条落到上面记录里具体的一件事，不要写通用建议。',
+            '请从这些线索出发，写成 3–4 条学习上的做法；每条要能看出是根据哪条线索来的。',
           ]
             .filter(Boolean)
             .join('\n'),
@@ -144,12 +158,13 @@ export async function generateUsageGuide(
         .trim(),
     )
     .filter((line) => {
-      if (line.length < 6 || line.length > 34) return false;
+      // 放宽到能容纳一句带推导的自然中文；太短或过长才丢。
+      if (line.length < 8 || line.length > 60) return false;
       if (BLOCK.some((w) => line.includes(w))) return false;
-      return !/他|她|该生|此人|该用户|用户/.test(line);
+      return !/该生|此人|该用户|用户|该同学/.test(line);
     });
   const unique = [...new Set(lines)];
-  return unique.length >= 2 ? unique.slice(0, 5).join('\n') : null;
+  return unique.length >= 2 ? unique.slice(0, 4).join('\n') : null;
 }
 
 /* ---------- 3. 走过的脚印：日 / 周 / 月 / 年 ---------- */
@@ -193,7 +208,7 @@ export async function generateFootprint(
       {
         role: 'user',
         content: [
-          personal.goal ? `这个人给自己的方向：${personal.goal}\n` : '',
+          personal.goal ? `你给自己的方向：${personal.goal}\n` : '',
           `${label}留下的痕迹（越靠后越晚）：\n${facts
             .slice(0, 16)
             .map((line) => `- ${line}`)

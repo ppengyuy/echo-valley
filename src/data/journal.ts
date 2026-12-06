@@ -50,9 +50,10 @@ export function buildPersonalContext(plan: Plan | null, echoes: Echo[]): Persona
     });
 
   const parts: string[] = [];
-  if (goal) parts.push(`这个人给自己的方向：${goal}`);
-  if (echoLines.length) parts.push(`他最近写下的话：\n${echoLines.map((line) => `- ${line}`).join('\n')}`);
-  if (planLines.length) parts.push(`他最近排过的事：\n${planLines.map((line) => `- ${line}`).join('\n')}`);
+  // 一律用第二人称写事实，模型更容易跟着用「你」说话，减少生硬的人称转换。
+  if (goal) parts.push(`你给自己的方向：${goal}`);
+  if (echoLines.length) parts.push(`你最近写下的话：\n${echoLines.map((line) => `- ${line}`).join('\n')}`);
+  if (planLines.length) parts.push(`你最近排过的事：\n${planLines.map((line) => `- ${line}`).join('\n')}`);
   const text = parts.join('\n\n');
 
   const bits: string[] = [];
@@ -69,8 +70,8 @@ export function buildPersonalContext(plan: Plan | null, echoes: Echo[]): Persona
 /** 把个人记录接进提示词；没有记录时给出明确指令，不编造。 */
 export function withPersonal(task: string, personal: PersonalContext): string {
   return personal.text
-    ? `${personal.text}\n\n以上是这个人自己的记录，只作事实依据。${task}`
-    : `你还没有留下可核对的回音或安排。${task}`;
+    ? `${personal.text}\n\n以上是你自己的真实记录，只作事实依据，不要照抄、不要编造没有的事。${task}`
+    : `你还没有留下可核对的回音或安排，不要凭空编出具体的事。${task}`;
 }
 
 /**
@@ -209,66 +210,68 @@ export function clueScenes(answers: JournalClueAnswers): string[] {
 const has = (answers: JournalClueAnswers, key: keyof JournalClueAnswers, id: string) =>
   (answers[key] ?? []).includes(id);
 
-/** 没接模型时的线索句：按全部维度挑最相关的一两句，绝不拼成画像。 */
+/** 没接模型时的线索句：把选到的做法和卡点连起来读，不拼画像、不套模板。 */
 export function localClueLine(answers: JournalClueAnswers): string {
-  const lines: string[] = [];
-  if (has(answers, 'channel', 'visual')) lines.push('你可能更习惯先看见结构，再往里填细节。');
-  else if (has(answers, 'channel', 'audio')) lines.push('你可能更习惯读出声，让耳朵帮你记。');
-  else if (has(answers, 'channel', 'teach')) lines.push('你可能更习惯讲一遍，讲顺了才算认。');
-  else if (has(answers, 'channel', 'question')) lines.push('你可能更习惯先做题，在题目里认出缺口。');
-  else if (has(answers, 'channel', 'kinesthetic')) lines.push('你可能更习惯边动边念，身子动着更专注。');
-  else if (has(answers, 'channel', 'read')) lines.push('你可能更习惯写下来整理，落笔才算过脑子。');
+  const how: string[] = [];
+  if (has(answers, 'channel', 'visual')) how.push('先看见结构再往里填');
+  if (has(answers, 'channel', 'audio')) how.push('读出声让耳朵帮你记');
+  if (has(answers, 'channel', 'teach')) how.push('讲一遍才算认下来');
+  if (has(answers, 'channel', 'question')) how.push('先做题，在题目里认出缺口');
+  if (has(answers, 'channel', 'kinesthetic')) how.push('边动边念更坐得住');
+  if (has(answers, 'channel', 'read')) how.push('写下来整理才算过脑子');
 
-  if (has(answers, 'anxiety', 'body') || has(answers, 'anxiety', 'both')) {
-    lines.push('紧张时你可能先感到身体反应，先把呼气放长一点就好。');
-  } else if (has(answers, 'anxiety', 'cognitive')) {
-    lines.push('念头停不下来时，你可以先写下来，只处理眼前一件。');
-  } else if (has(answers, 'anxiety', 'avoid')) {
-    lines.push('想躲开一会儿也是信号：先把任务切到最小的一步。');
-  } else if (has(answers, 'anxiety', 'compare')) {
-    lines.push('一比就慌的时候，把视线挪回自己正在做的这一页。');
+  const stuck: string[] = [];
+  if (has(answers, 'anxiety', 'body') || has(answers, 'anxiety', 'both')) stuck.push('紧张先落在身体上');
+  if (has(answers, 'anxiety', 'cognitive')) stuck.push('念头一多就停不下来');
+  if (has(answers, 'anxiety', 'avoid')) stuck.push('想先躲开一会儿');
+  if (has(answers, 'anxiety', 'compare')) stuck.push('一和别人比就慌');
+  if (has(answers, 'motivation', 'performance')) stuck.push('容易盯着排名');
+  if (has(answers, 'motivation', 'mastery')) stuck.push('更在意有没有真的弄懂');
+  if (has(answers, 'stress', 'strict')) stuck.push('计划没完成会反复检讨');
+  if (has(answers, 'stress', 'pause')) stuck.push('需要缓一缓才接得上');
+
+  if (!how.length && !stuck.length) {
+    return '先把选到的这些当线索，用一周看看准不准。线索不是定论，也不定义你能不能考好。';
   }
-
-  if (has(answers, 'motivation', 'performance')) {
-    lines.push('你在意外界排名的话，可以多用「今天弄懂了什么」替代进度条。');
-  } else if (has(answers, 'motivation', 'mastery')) {
-    lines.push('你可能从「真的弄懂」里得到动力，回到内容本身更稳。');
-  } else if (has(answers, 'motivation', 'use')) {
-    lines.push('想到以后能用上时，可以顺手写一句它将来用在哪。');
-  }
-
-  if (has(answers, 'stress', 'strict')) {
-    lines.push('计划没完成时，把任务再放轻一点比反复检讨更有用。');
-  } else if (has(answers, 'stress', 'pause')) {
-    lines.push('需要缓一缓时，可以先空一格，缓过来再捡。');
-  } else if (has(answers, 'stress', 'ask')) {
-    lines.push('找人说一说对你有用，可以把它当作固定的一步。');
-  }
-
-  if (!lines.length) return '先把选到的这些当线索，用一周看看准不准。线索不是定论，也不定义你能不能考好。';
-  return `${lines.slice(0, 3).join('')}先用一周看看，不合适随时回来改。`;
+  const first = how.length
+    ? `你选到的做法里，${how.slice(0, 2).map((s) => `「${s}」`).join('和')}其实是一回事：都在把东西变成自己抓得住的形状。`
+    : '你还没选具体的学法，先按你留意的卡点说起。';
+  const second = stuck.length
+    ? `而${stuck.slice(0, 2).join('、')}的时候，多半不是不够用力，是节奏被打断了。`
+    : '暂时没看出明显的卡点，先照自己顺手的方式走就好。';
+  return `${first}${second}先用一周看看这个猜想准不准，不合适随时回来改。`;
 }
 
-/** 本地说明书：按全部维度给两三条通用走法，措辞全是「可以」。 */
+/** 本地用法：按选到的线索给学习做法，每条带一点「为什么」，不套「可以……」模板。 */
 export function localUsageGuide(answers: JournalClueAnswers): string {
   const lines: string[] = [];
-  if (has(answers, 'channel', 'visual')) lines.push('可以把要记的东西画成一张小图。');
-  if (has(answers, 'channel', 'read')) lines.push('可以先把零散的话写成文字再整理。');
-  if (has(answers, 'channel', 'audio')) lines.push('可以读出声，或录一段自己听。');
-  if (has(answers, 'channel', 'kinesthetic')) lines.push('可以边走边念，或用手推一遍。');
-  if (has(answers, 'channel', 'teach')) lines.push('可以找人讲一遍，讲不顺的地方记下来。');
-  if (has(answers, 'channel', 'question')) lines.push('可以先做两道题，再回头补没读懂的地方。');
-  if (has(answers, 'anxiety', 'body') || has(answers, 'anxiety', 'both')) lines.push('心跳快的时候可以先做呼吸练习。');
-  else if (has(answers, 'anxiety', 'cognitive')) lines.push('念头停不下来时，可以先写下来再理一理。');
-  else if (has(answers, 'anxiety', 'compare')) lines.push('想看进度时，可以先记一件自己学会的事。');
-  else if (has(answers, 'anxiety', 'avoid')) lines.push('不想碰的时候，可以先只做两分钟。');
-  if (has(answers, 'motivation', 'performance')) lines.push('可以少看别人的进度，多记自己学会的。');
-  else if (has(answers, 'motivation', 'mastery')) lines.push('可以先回到内容本身，不盯进度条。');
-  else if (has(answers, 'motivation', 'use')) lines.push('可以写一句「这个以后用在哪」，再回到眼前。');
-  if (has(answers, 'stress', 'strict')) lines.push('计划没完成时，可以把任务再放轻一点。');
-  else if (has(answers, 'stress', 'uncertain')) lines.push('被比较搅乱时，可以先回到自己的节奏。');
-  else if (has(answers, 'stress', 'pause')) lines.push('需要缓的时候，可以留一格空白再继续。');
-  lines.push('这些都可以先试一周，不合适就改。');
+  if (has(answers, 'channel', 'visual')) lines.push('既然更靠先看见结构，复习时先把一节的框架画出来再补细节，比逐句抄省劲。');
+  if (has(answers, 'channel', 'read')) lines.push('落笔才算过脑子的话，把零散的念头先写成几行，再看哪句其实重复了。');
+  if (has(answers, 'channel', 'audio')) lines.push('读出声更记得住，就把最卡的那段念一遍，卡住的地方往往正是没理顺的地方。');
+  if (has(answers, 'channel', 'kinesthetic')) lines.push('边动边念坐得住，可以走着把一段讲给自己听，不必硬坐在桌前。');
+  if (has(answers, 'channel', 'teach')) lines.push('讲顺了才算认，就找一段试着讲一遍，讲不下去的那句先记下来。');
+  if (has(answers, 'channel', 'question')) lines.push('先做题更容易认出缺口，可以只做两道，再回头补没读懂的那一处。');
+
+  if (has(answers, 'anxiety', 'body') || has(answers, 'anxiety', 'both')) {
+    lines.push('紧张先落在身体上时，先把呼气放长一点，再回到眼前这一道题，不用急着补完整章。');
+  } else if (has(answers, 'anxiety', 'cognitive')) {
+    lines.push('念头一多停不下来时，先写下来只处理最上面那一件，比在脑子里打转轻。');
+  } else if (has(answers, 'anxiety', 'avoid')) {
+    lines.push('想躲开一会儿也是信号，把任务切到最小的一步，先做两分钟就算数。');
+  } else if (has(answers, 'anxiety', 'compare')) {
+    lines.push('一比就慌，把视线挪回自己正在做的这一页，先记一件今天弄懂的。');
+  }
+
+  if (has(answers, 'motivation', 'performance')) lines.push('在意外界进度的话，用「今天弄懂了什么」替掉进度条，会稳一些。');
+  else if (has(answers, 'motivation', 'mastery')) lines.push('动力来自真的弄懂，就回到内容本身，不必靠完成量证明自己。');
+  else if (has(answers, 'motivation', 'use')) lines.push('想到以后能用上才有劲，顺手写一句它将来用在哪，再回到眼前。');
+
+  if (has(answers, 'stress', 'strict')) lines.push('计划没完成时，把任务再放轻一点，比反复检讨更容易接上。');
+  else if (has(answers, 'stress', 'pause')) lines.push('需要缓一缓就先空一格，缓过来再捡，空着不算掉队。');
+  else if (has(answers, 'stress', 'uncertain')) lines.push('被比较搅乱时，先回到自己的节奏，别人的时间表不用来校准你。');
+
+  if (!lines.length) return '还没选到线索，先按自己顺手的方式学就好；选几组之后，这里会跟着变。';
+  lines.push('这些都是从你选的线索里来的，试一周，不合适就回来改。');
   return lines.slice(0, 5).join('\n');
 }
 

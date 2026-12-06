@@ -81,6 +81,13 @@ export function StoneGather({ stones, mood, onPick, onWrite, onOpenStones, onBac
     void refresh(true);
   }, [refresh]);
 
+  // 从知乎授权页跳回来时同步连接状态，避免顶部入口还显示未连接。
+  useEffect(() => {
+    const sync = () => setConnected(Boolean(getZhihuToken()));
+    window.addEventListener('focus', sync);
+    return () => window.removeEventListener('focus', sync);
+  }, []);
+
   const connect = () => {
     const url = authorizeUrl();
     if (!url) {
@@ -119,6 +126,30 @@ export function StoneGather({ stones, mood, onPick, onWrite, onOpenStones, onBac
       </div>
 
       <p className="calm-intro">{COPY.stone.gatherIntro}</p>
+
+      <section className="gather-oauth-hero" aria-label="知乎账号连接">
+        <div className="gather-oauth-hero-copy">
+          <h3>连上知乎，先从你的收藏里挑一句</h3>
+          <p>
+            {connected
+              ? '已经连上知乎，这一批优先从你自己的收藏里挑。授权只在本次会话有效，关掉页面就断开。'
+              : '不连也能用；连上后优先读你收藏过的话，授权只在本次会话有效，不写进备份。'}
+          </p>
+          {authNote ? <p className="gather-oauth-note">{authNote}</p> : null}
+        </div>
+        <div className="gather-oauth-hero-action">
+          {connected ? (
+            <button type="button" className="text-button small" onClick={disconnect}>
+              断开连接
+            </button>
+          ) : (
+            <button type="button" className="button primary" onClick={connect} disabled={!oauthReady()}>
+              用知乎账号连接
+            </button>
+          )}
+          {!oauthReady() ? <span className="gather-oauth-hint">还没配置 App ID 与回调地址。</span> : null}
+        </div>
+      </section>
 
       <div className="gather-bar">
         <p className={`gather-source is-${source}`}>
@@ -172,27 +203,10 @@ export function StoneGather({ stones, mood, onPick, onWrite, onOpenStones, onBac
 
       <section className="gather-auth" aria-labelledby="gather-auth-title">
         <h3 id="gather-auth-title">{COPY.stone.gatherAuthTitle}</h3>
-        <p>
-          {connected
-            ? '已经连上知乎，这一批优先从你自己的收藏里挑。授权只在本次会话有效，关掉页面就断开。'
-            : COPY.stone.gatherAuthBody}
-        </p>
-        <div className="gather-auth-actions">
-          {connected ? (
-            <button type="button" className="text-button small" onClick={disconnect}>
-              断开连接
-            </button>
-          ) : (
-            <button type="button" className="button ghost" onClick={connect} disabled={!oauthReady()}>
-              用知乎账号连接
-            </button>
-          )}
-          {!oauthReady() ? (
-            <span className="gather-auth-hint">还没配置 App ID 与回调地址。</span>
-          ) : null}
-        </div>
-        {authNote ? <p className="gather-auth-note">{authNote}</p> : null}
-        {oauthReady() ? <p className="gather-auth-note">黑客松测试配置，演示结束后请轮换测试密钥。</p> : null}
+        <p>{COPY.stone.gatherAuthBody}</p>
+        {oauthReady() ? (
+          <p className="gather-auth-note">当前授权未校验 state，仅适合黑客松临时联调；演示结束后请轮换测试密钥。</p>
+        ) : null}
       </section>
     </section>
   );
