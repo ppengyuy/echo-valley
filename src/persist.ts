@@ -249,8 +249,10 @@ function blankJournal(): JournalState {
     usageText: null,
     anchor: null,
     anchorText: null,
+    anchorInsight: null,
     footprint: {},
     boundaryText: null,
+    sources: {},
   };
 }
 
@@ -261,6 +263,13 @@ function sanitizeJournal(value: unknown): JournalState {
   const data = value as Partial<JournalState>;
   const text = (item: unknown): string | null =>
     typeof item === 'string' && item.trim() ? item.slice(0, 600) : null;
+  // 旧备份存的是单选字符串；新版本是多选数组。两者都认，读进来统一成数组。
+  const picks = (item: unknown): string[] | undefined => {
+    if (typeof item === 'string' && item.trim()) return [item.slice(0, 40)];
+    if (!Array.isArray(item)) return undefined;
+    const list = item.filter((v): v is string => typeof v === 'string' && !!v.trim()).slice(0, 2);
+    return list.length ? list.map((v) => v.slice(0, 40)) : undefined;
+  };
   const clues = data.clues && typeof data.clues === 'object' ? data.clues : {};
   const footprint: Partial<JournalState['footprint']> = {};
   if (data.footprint && typeof data.footprint === 'object') {
@@ -269,19 +278,33 @@ function sanitizeJournal(value: unknown): JournalState {
       if (line) footprint[level] = line;
     });
   }
+  const sources: JournalState['sources'] = {};
+  if (data.sources && typeof data.sources === 'object') {
+    Object.entries(data.sources).forEach(([key, val]) => {
+      if (val === 'model' || val === 'local') sources[key.slice(0, 24)] = val;
+    });
+  }
+  const insight = Array.isArray(data.anchorInsight)
+    ? data.anchorInsight
+        .filter((v): v is string => typeof v === 'string' && !!v.trim())
+        .slice(0, 4)
+        .map((v) => v.slice(0, 60))
+    : [];
   return {
     clues: {
-      channel: text(clues.channel) ?? undefined,
-      anxiety: text(clues.anxiety) ?? undefined,
-      motivation: text(clues.motivation) ?? undefined,
-      stress: text(clues.stress) ?? undefined,
+      channel: picks((clues as Record<string, unknown>).channel),
+      anxiety: picks((clues as Record<string, unknown>).anxiety),
+      motivation: picks((clues as Record<string, unknown>).motivation),
+      stress: picks((clues as Record<string, unknown>).stress),
     },
     clueText: text(data.clueText),
     usageText: text(data.usageText),
     anchor: text(data.anchor),
     anchorText: text(data.anchorText),
+    anchorInsight: insight.length ? insight : null,
     footprint,
     boundaryText: text(data.boundaryText),
+    sources,
   };
 }
 

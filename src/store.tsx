@@ -91,8 +91,10 @@ export const emptyJournal = (): JournalState => ({
   usageText: null,
   anchor: null,
   anchorText: null,
+  anchorInsight: null,
   footprint: {},
   boundaryText: null,
+  sources: {},
 });
 
 export function initialState(): ValleyState {

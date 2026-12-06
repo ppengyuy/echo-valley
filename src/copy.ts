@@ -442,6 +442,7 @@ export const COPY = {
     intoWaterConfirm: '放进山谷',
     intoWaterDone: '这句话还在，你写的那段也在。',
     fromStoneMark: '由一句话想起',
+    fromJournalMark: '来自手账拆解',
     flowConfirmTitle: '让这颗石子顺水走吗？',
     flowConfirmBody: '它离开溪滩后就不回来了。要是还想留着，就先收起来。',
     flowConfirmOk: '让它顺水走',

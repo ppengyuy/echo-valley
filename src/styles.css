@@ -13373,6 +13373,59 @@ svg {
   }
 }
 
+/* 手账：来源标记、观察信号、锚点拆解、回音来源 */
+.from-journal-mark {
+  font-size: 10px;
+  color: var(--ink-faint);
+  opacity: 0.65;
+}
+
+.journal-source {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  letter-spacing: 0.02em;
+  vertical-align: 1px;
+}
+
+.journal-source.is-model {
+  color: var(--accent-deep);
+  border: 1px solid var(--glass-stroke);
+  background: rgba(255, 255, 255, 0.6);
+}
+
+.journal-source.is-local {
+  color: var(--ink-faint);
+  border: 1px dashed var(--glass-stroke);
+}
+
+.journal-watch,
+.journal-insight {
+  margin-top: 20px;
+}
+
+.journal-watch {
+  padding: 14px 18px;
+  border-left: 2px solid var(--glass-stroke);
+}
+
+.journal-watch .journal-result-label {
+  margin-bottom: 6px;
+}
+
+.journal-insight > .journal-page-note {
+  margin-bottom: 12px;
+}
+
+.journal-saved-note {
+  margin: 10px 0 0;
+  font-size: var(--ui-fs-l4);
+  line-height: 1.8;
+  color: var(--accent-deep);
+}
+
 /* 可选优化：确认现场观感后再取消注释
 .app::after { opacity: .35; }                          // 更淡的底纹
 .panel { backdrop-filter: none; background: var(--panel-strong); } // 更低廉感的实底

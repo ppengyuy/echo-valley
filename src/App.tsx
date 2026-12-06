@@ -276,9 +276,9 @@ export default function App() {
     [dispatch],
   );
 
-  /** 从任意入口（对话确认 / 节点独白）保存一条回音；只存原话与时间。 */
+  /** 从任意入口（对话确认 / 节点独白 / 手账拆解）保存一条回音；只存文字与时间。 */
   const saveEchoText = useCallback(
-    (text: string, mirror = false) => {
+    (text: string, mirror = false, fromJournal = false) => {
       // 编辑框上限 300 字：入口统一按这个长度收，避免存进去以后编辑不了。
       const trimmed = text.trim().slice(0, 300);
       if (!trimmed) return false;
@@ -292,6 +292,7 @@ export default function App() {
         text: trimmed,
         createdAt: Date.now(),
         mirror,
+        ...(fromJournal ? { fromJournal: true } : {}),
       };
       dispatch({ type: 'ADD_ECHO', echo });
       notify(COPY.toasts.saved);
@@ -1247,6 +1248,8 @@ export default function App() {
                 onClear={clearJournal}
                 onBack={() => setMobileView('valley')}
                 onOpenSafety={() => setSafetyOpen(true)}
+                onOpenWeekReview={() => setWeekReviewOpen(true)}
+                onSaveEcho={(text) => saveEchoText(text, false, true)}
               />
             </Suspense>
           ) : null}

@@ -30,6 +30,8 @@ export interface Echo {
   pinned?: boolean;
   /** 由「放进水里」写下的回音：只标来源类型，绝不携带石子原文。 */
   fromStone?: boolean;
+  /** 由「为什么出发」的 AI 拆解存入的回音：只标来源，不冒充用户原话。 */
+  fromJournal?: boolean;
   /** 用户自己标的当下状态，用于很小的情绪色点；可不标。 */
   mood?: MoodKind;
   /** 这条旧回音被自己回访过：仅作「后来又聊过」标记，不改写原话。 */
@@ -130,15 +132,18 @@ export interface ToastState {
  * 线索是参考不是定论，全部可随时修改或清空。
  */
 export interface JournalClueAnswers {
-  /** 接收通道：视觉 / 阅读书写 / 听觉 / 动觉 */
-  channel?: string;
-  /** 焦虑主要表现：认知 / 躯体 */
-  anxiety?: string;
-  /** 动力来源：掌握目标 / 表现目标 */
-  motivation?: string;
-  /** 面对压力与计划的方式（大五简化） */
-  stress?: string;
+  /** 接收通道：视觉 / 阅读书写 / 听觉 / 动觉等，最多选两项 */
+  channel?: string[];
+  /** 焦虑主要表现：认知 / 躯体等，最多选两项 */
+  anxiety?: string[];
+  /** 动力来源：掌握目标 / 表现目标等，最多选两项 */
+  motivation?: string[];
+  /** 面对压力与计划的方式，最多选两项 */
+  stress?: string[];
 }
+
+/** 每条生成结果的来源，供「AI 真的参与了吗」可见；改动线索会清空对应来源。 */
+export type JournalSource = 'model' | 'local';
 
 export interface JournalState {
   clues: JournalClueAnswers;
@@ -146,11 +151,14 @@ export interface JournalState {
   clueText: string | null;
   /** 「我的用法」：线索 + 价值锚点拼成的个人用法 */
   usageText: string | null;
-  /** 「为什么出发」：用户原话与压缩后的一句 */
+  /** 「为什么出发」：用户原话、压缩句与 AI 拆出的价值锚点 */
   anchor: string | null;
   anchorText: string | null;
+  anchorInsight: string[] | null;
   /** 「走过的脚印」：日 / 周 / 月 / 年四级的事实回顾 */
   footprint: Partial<Record<PlanLevel, string>>;
   /** 「使用说明」：贴合当下的一句提醒 */
   boundaryText: string | null;
+  /** 各页最近一次生成走的是模型还是本地，key 为页 id / 时间尺度。 */
+  sources: Partial<Record<string, JournalSource>>;
 }

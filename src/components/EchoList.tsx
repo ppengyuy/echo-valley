@@ -640,6 +640,9 @@ export function EchoList({
                   {echo.fromStone ? (
                     <span className="from-stone-mark">{COPY.stone.fromStoneMark}</span>
                   ) : null}
+                  {echo.fromJournal ? (
+                    <span className="from-journal-mark">{COPY.stone.fromJournalMark}</span>
+                  ) : null}
                 </div>
                 <div className="echo-actions">
                   <button type="button" title={COPY.actionHints.listen} onClick={() => onOpen(echo)}>

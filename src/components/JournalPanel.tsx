@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import { llmConfigured } from '../agent/llm';
 import {
+  generateAnchorInsight,
   generateAnchorLine,
   generateBoundaryNote,
   generateClueLine,
@@ -12,12 +13,15 @@ import {
   CLUE_GROUPS,
   FOOTPRINT_LABEL,
   FOOTPRINT_PROMPT,
-  clueLabels,
+  clueScenes,
+  clueWatchSignals,
+  localAnchorInsight,
   localClueLine,
   localFootprint,
+  localLongView,
   localUsageGuide,
 } from '../data/journal';
-import type { Echo, JournalClueAnswers, JournalState, Plan, PlanLevel, PlanStatus } from '../types';
+import type { Echo, JournalClueAnswers, JournalSource, JournalState, Plan, PlanLevel, PlanStatus } from '../types';
 import { isoDate } from '../utils/date';
 import { addDays } from '../utils/date';
 import { Fox } from './Fox';
@@ -33,15 +37,17 @@ interface JournalPanelProps {
   onClear: () => void;
   onBack: () => void;
   onOpenSafety: () => void;
+  onOpenWeekReview: () => void;
+  onSaveEcho: (text: string) => boolean;
   className?: string;
   active?: boolean;
 }
 
 const PAGES: Array<{ id: Exclude<Page, 'home'>; name: string; desc: string; mark: string }> = [
-  { id: 'clues', name: '我怎么学', desc: '选几组线索，看看自己更习惯什么方式', mark: '01' },
+  { id: 'clues', name: '我怎么学', desc: '选几组日常情境，看看自己更习惯什么方式', mark: '01' },
   { id: 'usage', name: '我的用法', desc: '把线索拼成一份给自己的用法', mark: '02' },
-  { id: 'footprint', name: '走过的脚印', desc: '按天、周、月、年看看自己做到了什么', mark: '03' },
-  { id: 'anchor', name: '为什么出发', desc: '写下一句原因，低落时回来看看', mark: '04' },
+  { id: 'footprint', name: '走过的脚印', desc: '按天、月、年看看自己留下了什么', mark: '03' },
+  { id: 'anchor', name: '为什么出发', desc: '写下一句原因，让刘看山帮你拆一拆', mark: '04' },
   { id: 'boundary', name: '使用说明', desc: '几件不必勉强自己和别人的事', mark: '05' },
 ];
 
@@ -79,6 +85,16 @@ function collectFacts(plan: Plan | null, echoes: Echo[], level: PlanLevel): stri
   return facts;
 }
 
+/** 结果卡上的来源标记：评委和你都能看见这一句是谁写的。 */
+function SourceTag({ source }: { source?: JournalSource }) {
+  if (!source) return null;
+  return (
+    <span className={`journal-source ${source === 'model' ? 'is-model' : 'is-local'}`}>
+      {source === 'model' ? '刘看山整理' : '本地版本'}
+    </span>
+  );
+}
+
 export function JournalPanel({
   journal,
   plan,
@@ -88,42 +104,47 @@ export function JournalPanel({
   onClear,
   onBack,
   onOpenSafety,
+  onOpenWeekReview,
+  onSaveEcho,
   className = '',
   active = false,
 }: JournalPanelProps) {
   const [page, setPage] = useState<Page>('home');
   const [busy, setBusy] = useState(false);
-  const [footLevel, setFootLevel] = useState<PlanLevel>('week');
+  const [footLevel, setFootLevel] = useState<Exclude<PlanLevel, 'week'>>('month');
   const [anchorDraft, setAnchorDraft] = useState(journal.anchor ?? '');
   const [boundaryContext, setBoundaryContext] = useState('');
+  const [savedNote, setSavedNote] = useState('');
 
   const go = useCallback((next: Page) => {
     setPage(next);
+    setSavedNote('');
     if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
-  /** 所有生成共用一个壳：忙时禁用、失败不弹错、结果由调用方落库，模型没接就用本地。 */
+  /**
+   * 所有生成共用一个壳：忙时禁用、失败不弹错、结果由调用方落库。
+   * 10 秒竞速：直答偶尔慢，超过就先用本地，不让用户干等；来源如实记下来。
+   */
   const run = useCallback(
     async (
       work: () => Promise<string | null>,
       local: () => string,
-      apply: (text: string) => void,
+      apply: (text: string, source: JournalSource) => void,
     ) => {
       if (busy) return;
       setBusy(true);
       try {
         let text: string | null = null;
         if (modelOn && llmConfigured()) {
-          // 手账是随手翻的页面：模型超过 7 秒还没接住，就先用本地版本，
-          // 不让用户对着「正在拼」干等。请求本身会在后台自行超时，不弹错。
           text = await Promise.race([
             work(),
-            new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 7000)),
+            new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 10000)),
           ]);
         }
-        apply(text ?? local());
+        apply(text ?? local(), text ? 'model' : 'local');
       } catch {
-        apply(local());
+        apply(local(), 'local');
       } finally {
         setBusy(false);
       }
@@ -132,30 +153,44 @@ export function JournalPanel({
   );
 
   const chooseClue = (key: keyof JournalClueAnswers, id: string) => {
-    const next = { ...journal.clues, [key]: journal.clues[key] === id ? undefined : id };
-    onPatch({ clues: next, clueText: null, usageText: null });
+    const current = journal.clues[key] ?? [];
+    const next = current.includes(id) ? current.filter((v) => v !== id) : [...current, id].slice(-2);
+    onPatch({
+      clues: { ...journal.clues, [key]: next },
+      clueText: null,
+      usageText: null,
+      sources: { ...journal.sources, clue: 'local', usage: 'local' },
+    });
   };
 
-  const buildClue = () =>
-    run(
-      () => generateClueLine(journal.clues, clueLabels(journal.clues)),
+  const buildClue = () => {
+    const scenes = clueScenes(journal.clues);
+    if (!scenes.length) return;
+    return run(
+      () => generateClueLine(scenes),
       () => localClueLine(journal.clues),
-      (text) => onPatch({ clueText: text }),
+      (text, source) => onPatch({ clueText: text, sources: { ...journal.sources, clue: source } }),
     );
+  };
 
   const buildUsage = () =>
     run(
       () => generateUsageGuide(journal.clueText ?? localClueLine(journal.clues), journal.anchor),
       () => localUsageGuide(journal.clues),
-      (text) => onPatch({ usageText: text }),
+      (text, source) => onPatch({ usageText: text, sources: { ...journal.sources, usage: source } }),
     );
 
   const buildFootprint = () => {
     const facts = collectFacts(plan, echoes, footLevel);
+    const longView = footLevel !== 'day';
     return run(
-      () => generateFootprint(footLevel, facts),
-      () => localFootprint(facts),
-      (text) => onPatch({ footprint: { ...journal.footprint, [footLevel]: text } }),
+      () => generateFootprint(footLevel, facts, longView),
+      () => (longView ? localLongView(facts) : localFootprint(facts)),
+      (text, source) =>
+        onPatch({
+          footprint: { ...journal.footprint, [footLevel]: text },
+          sources: { ...journal.sources, [`footprint:${footLevel}`]: source },
+        }),
     );
   };
 
@@ -165,7 +200,41 @@ export function JournalPanel({
     return run(
       () => generateAnchorLine(value),
       () => value,
-      (text) => onPatch({ anchor: value, anchorText: text === value ? null : text, usageText: null }),
+      (text, source) =>
+        onPatch({
+          anchor: value,
+          anchorText: text === value ? null : text,
+          anchorInsight: null,
+          usageText: null,
+          sources: { ...journal.sources, anchor: source, anchorInsight: 'local', usage: 'local' },
+        }),
+    );
+  };
+
+  const buildInsight = () => {
+    const value = journal.anchor;
+    if (!value) return;
+    return run(
+      async () => {
+        const lines = await generateAnchorInsight(value);
+        return lines ? lines.join('\n') : null;
+      },
+      () => localAnchorInsight(value).join('\n'),
+      (text, source) =>
+        onPatch({
+          anchorInsight: text.split('\n').filter(Boolean).slice(0, 3),
+          sources: { ...journal.sources, anchorInsight: source },
+        }),
+    );
+  };
+
+  /** 拆解经本人点确认才存入回音谷，并标注来源，不冒充原话。 */
+  const saveInsight = () => {
+    const lines = journal.anchorInsight ?? [];
+    if (!lines.length) return;
+    const ok = onSaveEcho(lines.join('\n'));
+    setSavedNote(
+      ok ? '已经存进回音谷，标着「来自手账拆解」。' : '这条没存下，回音谷满了或本地暂时没接上。',
     );
   };
 
@@ -173,7 +242,7 @@ export function JournalPanel({
     run(
       () => generateBoundaryNote(boundaryContext || journal.clueText || ''),
       () => BOUNDARY_FALLBACK,
-      (text) => onPatch({ boundaryText: text }),
+      (text, source) => onPatch({ boundaryText: text, sources: { ...journal.sources, boundary: source } }),
     );
 
   const head = (
@@ -201,6 +270,8 @@ export function JournalPanel({
     </div>
   );
 
+  const hasAnyPick = CLUE_GROUPS.some((group) => (journal.clues[group.key] ?? []).length > 0);
+
   return (
     <section
       className={`panel journal-panel ${className} ${active ? 'mobile-active' : ''}`}
@@ -216,12 +287,7 @@ export function JournalPanel({
           </p>
           <div className="journal-grid">
             {PAGES.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className="journal-card"
-                onClick={() => go(item.id)}
-              >
+              <button key={item.id} type="button" className="journal-card" onClick={() => go(item.id)}>
                 <span className="journal-card-mark" aria-hidden="true">{item.mark}</span>
                 <h3>{item.name}</h3>
                 <p>{item.desc}</p>
@@ -231,7 +297,7 @@ export function JournalPanel({
           </div>
           <p className="journal-foot">
             {modelOn
-              ? '这一页由刘看山整理，模型没接上时也能用本地版本走完。'
+              ? '这一页由刘看山整理；每条结果都标着来源，接不上模型时也能用本地版本走完。'
               : '现在是本地版本，接上模型后这些页面会多一句更贴合你的说法。'}
           </p>
         </>
@@ -240,41 +306,59 @@ export function JournalPanel({
       {page === 'clues' ? (
         <div className="journal-page">
           <p className="journal-page-note">
-            四组日常情境，按第一反应选就好。选完看一眼线索，再用一周看看准不准；不准就改。
+            四组日常情境，按第一反应选，每组最多两项。选完看一眼线索，再用一周看看准不准；不准就改。
           </p>
           {CLUE_GROUPS.map((group, index) => (
             <section key={group.key} className="clue-group">
               <p className="clue-step">第 {index + 1} 组 · {group.title}</p>
               <h3>{group.question}</h3>
               <div className="clue-options">
-                {group.options.map((option) => (
-                  <button
-                    key={option.id}
-                    type="button"
-                    className={`clue-option ${journal.clues[group.key] === option.id ? 'is-on' : ''}`}
-                    aria-pressed={journal.clues[group.key] === option.id}
-                    onClick={() => chooseClue(group.key, option.id)}
-                  >
-                    <span className="clue-option-label">{option.label}</span>
-                    <span className="clue-option-hint">{option.hint}</span>
-                  </button>
-                ))}
+                {group.options.map((option) => {
+                  const on = (journal.clues[group.key] ?? []).includes(option.id);
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      className={`clue-option ${on ? 'is-on' : ''}`}
+                      aria-pressed={on}
+                      onClick={() => chooseClue(group.key, option.id)}
+                    >
+                      <span className="clue-option-label">{option.label}</span>
+                      <span className="clue-option-hint">{option.hint}</span>
+                    </button>
+                  );
+                })}
               </div>
             </section>
           ))}
           <div className="journal-actions">
-            <button type="button" className="button primary" onClick={() => void buildClue()} disabled={busy}>
+            <button
+              type="button"
+              className="button primary"
+              onClick={() => void buildClue()}
+              disabled={busy || !hasAnyPick}
+            >
               {busy ? '正在拼这一句……' : '看看线索'}
             </button>
           </div>
           {journal.clueText ? (
             <div className="journal-result">
-              <p className="journal-result-label">给你的参考线索</p>
+              <p className="journal-result-label">
+                给你的参考线索 <SourceTag source={journal.sources.clue} />
+              </p>
               <p>{journal.clueText}</p>
               <p className="journal-result-hint">这是线索，不是定论。用一周看看，不合适随时回来改。</p>
               <button type="button" className="text-button small" onClick={() => go('usage')}>
                 用这组线索拼一份自己的用法 →
               </button>
+            </div>
+          ) : null}
+          {clueWatchSignals(journal.clues).length ? (
+            <div className="journal-watch">
+              <p className="journal-result-label">这一周可以留意</p>
+              {clueWatchSignals(journal.clues).map((line) => (
+                <p className="journal-usage-line" key={line}>{line}</p>
+              ))}
             </div>
           ) : null}
         </div>
@@ -292,7 +376,9 @@ export function JournalPanel({
           </div>
           {journal.usageText ? (
             <div className="journal-result">
-              <p className="journal-result-label">给你的用法</p>
+              <p className="journal-result-label">
+                给你的用法 <SourceTag source={journal.sources.usage} />
+              </p>
               {journal.usageText.split('\n').map((line, i) => (
                 <p className="journal-usage-line" key={`${i}-${line}`}>{line}</p>
               ))}
@@ -310,10 +396,10 @@ export function JournalPanel({
       {page === 'footprint' ? (
         <div className="journal-page">
           <p className="journal-page-note">
-            只复述你自己排过、写过的东西，看看做到了什么。不记打卡、不排连续天数、不打分。
+            只看你自己排过、写过的东西。不记打卡、不排连续天数、不打分。这一周的完整回顾在山间小路里，这里不重复。
           </p>
           <div className="journal-tabs" role="group" aria-label="按时间尺度查看">
-            {(Object.keys(FOOTPRINT_LABEL) as PlanLevel[]).map((level) => (
+            {(['day', 'month', 'year'] as const).map((level) => (
               <button
                 key={level}
                 type="button"
@@ -324,6 +410,9 @@ export function JournalPanel({
                 {FOOTPRINT_LABEL[level]}
               </button>
             ))}
+            <button type="button" className="journal-tab" onClick={onOpenWeekReview}>
+              这一周 · 去看回顾 ↗
+            </button>
           </div>
           <p className="journal-scale-hint">{FOOTPRINT_PROMPT[footLevel]}</p>
           <div className="journal-actions">
@@ -333,7 +422,9 @@ export function JournalPanel({
           </div>
           {journal.footprint[footLevel] ? (
             <div className="journal-result">
-              <p className="journal-result-label">{FOOTPRINT_LABEL[footLevel]}的脚印</p>
+              <p className="journal-result-label">
+                {FOOTPRINT_LABEL[footLevel]}的脚印 <SourceTag source={journal.sources[`footprint:${footLevel}`]} />
+              </p>
               {journal.footprint[footLevel]!.split('\n').map((line, i) => (
                 <p className="journal-usage-line" key={`${i}-${line}`}>{line}</p>
               ))}
@@ -372,7 +463,15 @@ export function JournalPanel({
               <button
                 type="button"
                 className="button ghost"
-                onClick={() => onPatch({ anchor: null, anchorText: null, usageText: null })}
+                onClick={() =>
+                  onPatch({
+                    anchor: null,
+                    anchorText: null,
+                    anchorInsight: null,
+                    usageText: null,
+                    sources: { ...journal.sources, anchor: 'local', anchorInsight: 'local' },
+                  })
+                }
               >
                 清空这一句
               </button>
@@ -380,15 +479,46 @@ export function JournalPanel({
           </div>
           {journal.anchor ? (
             <div className="journal-result">
-              <p className="journal-result-label">你写下的原话</p>
+              <p className="journal-result-label">
+                你写下的原话 <SourceTag source={journal.sources.anchor} />
+              </p>
               <p className="journal-quote">{journal.anchor}</p>
-              {journal.anchorText ? (
+              {journal.anchorText && journal.anchorText !== journal.anchor ? (
                 <>
                   <p className="journal-result-label">收成的一句</p>
                   <p>{journal.anchorText}</p>
                 </>
               ) : null}
               <p className="journal-result-hint">原话一直留着，压缩句只是另一种说法，不改你的意思。</p>
+            </div>
+          ) : null}
+          {journal.anchor ? (
+            <div className="journal-insight">
+              <p className="journal-page-note">
+                让刘看山拆一拆这句话：看看它在意的是什么、低落时能回到哪一句。拆出来的不是目标，也不用打卡。
+              </p>
+              <div className="journal-actions">
+                <button type="button" className="button primary" onClick={() => void buildInsight()} disabled={busy}>
+                  {busy ? '正在拆……' : journal.anchorInsight ? '再拆一次' : '让刘看山拆一拆'}
+                </button>
+              </div>
+              {journal.anchorInsight ? (
+                <div className="journal-result">
+                  <p className="journal-result-label">
+                    拆出的价值锚点 <SourceTag source={journal.sources.anchorInsight} />
+                  </p>
+                  {journal.anchorInsight.map((line, i) => (
+                    <p className="journal-usage-line" key={`${i}-${line}`}>{line}</p>
+                  ))}
+                  <p className="journal-result-hint">这是拆解，不是你的原话。存进回音谷会标着来源。</p>
+                  <div className="journal-actions">
+                    <button type="button" className="button ghost" onClick={saveInsight}>
+                      把拆解存进回音谷
+                    </button>
+                  </div>
+                  {savedNote ? <p className="journal-saved-note">{savedNote}</p> : null}
+                </div>
+              ) : null}
             </div>
           ) : null}
         </div>
@@ -421,7 +551,9 @@ export function JournalPanel({
           </div>
           {journal.boundaryText ? (
             <div className="journal-result">
-              <p className="journal-result-label">给你的提醒</p>
+              <p className="journal-result-label">
+                给你的提醒 <SourceTag source={journal.sources.boundary} />
+              </p>
               <p>{journal.boundaryText}</p>
             </div>
           ) : null}

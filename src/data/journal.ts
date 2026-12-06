@@ -3,7 +3,7 @@ import type { JournalClueAnswers, PlanLevel } from '../types';
 /**
  * 山谷手账的线索选项与本地兜底。
  * 选项写成日常情境，不写成量表题目：任何人都能按自己的情况选，不看资料也能答。
- * 兜底文案只给「可能 / 可以先试试」，不出分、不贴标签、不下结论。
+ * 每组最多选两项，覆盖「多数人是混合型」；兜底文案只给「可能 / 可以先试试」。
  */
 
 export interface ClueOption {
@@ -24,115 +24,197 @@ export const CLUE_GROUPS: ClueGroup[] = [
   {
     key: 'channel',
     title: '怎么学进去',
-    question: '记一个知识点时，你更常怎么做？',
+    question: '记一个知识点时，你更常怎么做？（最多选两项）',
     options: [
       { id: 'visual', label: '画成图或思维导图', hint: '看见结构才踏实' },
       { id: 'read', label: '写成文字再整理一遍', hint: '写下来才算过脑子' },
       { id: 'audio', label: '读出声或听录音', hint: '耳朵比眼睛记得住' },
       { id: 'kinesthetic', label: '边走边念或动手推演', hint: '身子动着更专注' },
+      { id: 'teach', label: '讲给别人听一遍', hint: '能讲出来才算懂' },
+      { id: 'question', label: '先做题，再回头补', hint: '在题目里认出缺口' },
     ],
   },
   {
     key: 'anxiety',
     title: '紧张时先出现什么',
-    question: '一紧张，最先冒出来的是？',
+    question: '一紧张，最先冒出来的是？（最多选两项）',
     options: [
       { id: 'cognitive', label: '脑子里反复担心结果', hint: '想个不停，停不下来' },
       { id: 'body', label: '心慌、出汗或睡不着', hint: '身体先有反应' },
-      { id: 'both', label: '两个都有一点', hint: '心里身体一起上' },
-      { id: 'unsure', label: '说不清', hint: '只知道不太舒服' },
+      { id: 'avoid', label: '干脆不想、拖着不碰', hint: '躲开那一会儿最轻松' },
+      { id: 'compare', label: '忍不住去看别人进度', hint: '一比就更慌' },
+      { id: 'both', label: '心里身体一起上', hint: '两个都有一点' },
+      { id: 'unsure', label: '说不清，只知道不太舒服', hint: '先不强求答案' },
     ],
   },
   {
     key: 'motivation',
     title: '什么让你想继续',
-    question: '哪一刻你更想接着学？',
+    question: '哪一刻你更想接着学？（最多选两项）',
     options: [
       { id: 'mastery', label: '这次真的弄懂了一块', hint: '学会本身就有成就感' },
       { id: 'performance', label: '这次比别人做得好', hint: '排在前头才安心' },
-      { id: 'both', label: '两者都有', hint: '既想学会也想考好' },
+      { id: 'use', label: '想到以后真能用上', hint: '和想做的事连在一起' },
+      { id: 'promise', label: '不想辜负谁的期待', hint: '被寄托推着往前' },
+      { id: 'both', label: '既想学会也想考好', hint: '两者都有' },
       { id: 'unsure', label: '最近都不太想', hint: '先不强求答案' },
     ],
   },
   {
     key: 'stress',
     title: '计划被打乱时',
-    question: '某天计划没完成，你更可能？',
+    question: '某天计划没完成，你更可能？（最多选两项）',
     options: [
       { id: 'strict', label: '对自己挺严厉', hint: '容易反复检讨' },
       { id: 'uncertain', label: '老想着别人怎么看', hint: '在意评价和比较' },
       { id: 'flexible', label: '换个方式接着来', hint: '允许状态有起伏' },
       { id: 'deep', label: '想重新安排整个框架', hint: '喜欢理顺底层逻辑' },
+      { id: 'pause', label: '先放一放，缓过来再说', hint: '需要一段空白' },
+      { id: 'ask', label: '找人说一说', hint: '聊过之后能松一点' },
     ],
   },
 ];
 
-/** 选项 id → 给模型看的短标签。 */
+/** 选项 id → 给模型看的短标签，写成具体情境，不写成「XX 型」。 */
 const LABELS: Record<string, string> = {
-  visual: '接收信息偏视觉结构',
-  read: '接收信息偏阅读书写',
-  audio: '接收信息偏听觉',
-  kinesthetic: '接收信息偏动手与动觉',
-  cognitive: '紧张时以反复担心为主',
-  body: '紧张时以身体反应为主',
-  both: '认知与身体反应都有',
-  unsure: '暂时说不清自己的紧张表现',
+  visual: '记东西时更常画成图或思维导图',
+  read: '记东西时更常写成文字再整理',
+  audio: '记东西时更常读出声或听录音',
+  kinesthetic: '记东西时更常边走边念或动手推演',
+  teach: '记东西时更常讲给别人听',
+  question: '记东西时更常先做题再回头补',
+  cognitive: '紧张时脑子里反复担心结果',
+  body: '紧张时先出现心慌或睡不好',
+  avoid: '紧张时容易拖着不碰',
+  compare: '紧张时容易去看别人进度',
+  anxiety_both: '紧张时认知和身体反应都有',
+  anxiety_unsure: '暂时说不清紧张时的表现',
   mastery: '动力更多来自真正学会',
   performance: '动力更多来自胜过他人或证明自己',
-  both_motivation: '既想学会也想考好',
-  strict: '计划没完成时容易自我要求高',
+  use: '动力来自想到以后真能用上',
+  promise: '动力来自不想辜负谁的期待',
+  motivation_both: '既想学会也想考好',
+  motivation_unsure: '最近都不太想学',
+  strict: '计划没完成时容易对自己严厉',
   uncertain: '容易被他人评价和比较影响',
   flexible: '能允许状态波动、换方式继续',
   deep: '更愿意重搭框架与深想',
+  pause: '计划乱了会先放一放缓一缓',
+  ask: '计划乱了更想找人说一说',
 };
 
-/** 把用户的四组选择转成给模型的标签；两个 both 用 key 区分。 */
+/** 把用户的多选转成给模型看的短句；两个 both/unsure 用 key 区分。 */
 export function clueLabels(answers: JournalClueAnswers): string[] {
   const labels: string[] = [];
   CLUE_GROUPS.forEach((group) => {
-    const id = answers[group.key];
-    if (!id) return;
-    if (id === 'both' && group.key === 'motivation') {
-      labels.push(LABELS.both_motivation);
-    } else {
-      labels.push(LABELS[id] ?? id);
-    }
+    const ids = answers[group.key] ?? [];
+    ids.forEach((id) => {
+      if (group.key === 'anxiety' && (id === 'both' || id === 'unsure')) {
+        labels.push(LABELS[`anxiety_${id}`] ?? id);
+      } else if (group.key === 'motivation' && (id === 'both' || id === 'unsure')) {
+        labels.push(LABELS[`motivation_${id}`] ?? id);
+      } else {
+        labels.push(LABELS[id] ?? id);
+      }
+    });
   });
   return labels;
 }
 
-/** 没接模型时的线索句：只按最多两组线索给模糊说法，绝不拼成画像。 */
-export function localClueLine(answers: JournalClueAnswers): string {
-  const channel = answers.channel;
-  const anxiety = answers.anxiety;
-  const motivation = answers.motivation;
-  if (channel && anxiety) {
-    return '你可能更习惯顺着自己的接收方式安排复习，紧张时身体和念头会一起来。先按这个方向用一周，看看准不准；不准就改。';
-  }
-  if (channel) return '你可能更习惯按自己的接收方式安排复习。先这样试一周看看，不合适随时改。';
-  if (anxiety === 'body') return '你可能更容易先在身体上感到紧张。累了就先把呼气放长一点，不必逼自己立刻静下来。';
-  if (anxiety === 'cognitive') return '你可能更容易在脑子里反复打转。把担心写下来、只处理眼前一件，可以先试试。';
-  if (motivation === 'performance') return '你可能在意和别人比进度。把注意力挪回自己学会了什么，或许会松一点。';
-  if (motivation === 'mastery') return '你可能从「真的弄懂」里得到动力。回到内容本身，比盯进度条更适合你。';
-  return '先把选到的这些当线索，用一周看看准不准。线索不是定论，也不定义你能不能考好。';
+/** 把选项 id 换成完整情境句：传给模型的是「你做了什么」，不是抽象标签。 */
+export function clueScenes(answers: JournalClueAnswers): string[] {
+  const scenes: string[] = [];
+  CLUE_GROUPS.forEach((group) => {
+    (answers[group.key] ?? []).forEach((id) => {
+      const option = group.options.find((item) => item.id === id);
+      if (option) scenes.push(`${group.question.replace('（最多选两项）', '')}：${option.label}（${option.hint}）`);
+    });
+  });
+  return scenes;
 }
 
-/** 本地说明书：按线索给两三条通用走法，措辞全是「可以」。 */
+const has = (answers: JournalClueAnswers, key: keyof JournalClueAnswers, id: string) =>
+  (answers[key] ?? []).includes(id);
+
+/** 没接模型时的线索句：按全部维度挑最相关的一两句，绝不拼成画像。 */
+export function localClueLine(answers: JournalClueAnswers): string {
+  const lines: string[] = [];
+  if (has(answers, 'channel', 'visual')) lines.push('你可能更习惯先看见结构，再往里填细节。');
+  else if (has(answers, 'channel', 'audio')) lines.push('你可能更习惯读出声，让耳朵帮你记。');
+  else if (has(answers, 'channel', 'teach')) lines.push('你可能更习惯讲一遍，讲顺了才算认。');
+  else if (has(answers, 'channel', 'question')) lines.push('你可能更习惯先做题，在题目里认出缺口。');
+  else if (has(answers, 'channel', 'kinesthetic')) lines.push('你可能更习惯边动边念，身子动着更专注。');
+  else if (has(answers, 'channel', 'read')) lines.push('你可能更习惯写下来整理，落笔才算过脑子。');
+
+  if (has(answers, 'anxiety', 'body') || has(answers, 'anxiety', 'both')) {
+    lines.push('紧张时你可能先感到身体反应，先把呼气放长一点就好。');
+  } else if (has(answers, 'anxiety', 'cognitive')) {
+    lines.push('念头停不下来时，你可以先写下来，只处理眼前一件。');
+  } else if (has(answers, 'anxiety', 'avoid')) {
+    lines.push('想躲开一会儿也是信号：先把任务切到最小的一步。');
+  } else if (has(answers, 'anxiety', 'compare')) {
+    lines.push('一比就慌的时候，把视线挪回自己正在做的这一页。');
+  }
+
+  if (has(answers, 'motivation', 'performance')) {
+    lines.push('你在意外界排名的话，可以多用「今天弄懂了什么」替代进度条。');
+  } else if (has(answers, 'motivation', 'mastery')) {
+    lines.push('你可能从「真的弄懂」里得到动力，回到内容本身更稳。');
+  } else if (has(answers, 'motivation', 'use')) {
+    lines.push('想到以后能用上时，可以顺手写一句它将来用在哪。');
+  }
+
+  if (has(answers, 'stress', 'strict')) {
+    lines.push('计划没完成时，把任务再放轻一点比反复检讨更有用。');
+  } else if (has(answers, 'stress', 'pause')) {
+    lines.push('需要缓一缓时，可以先空一格，缓过来再捡。');
+  } else if (has(answers, 'stress', 'ask')) {
+    lines.push('找人说一说对你有用，可以把它当作固定的一步。');
+  }
+
+  if (!lines.length) return '先把选到的这些当线索，用一周看看准不准。线索不是定论，也不定义你能不能考好。';
+  return `${lines.slice(0, 3).join('')}先用一周看看，不合适随时回来改。`;
+}
+
+/** 本地说明书：按全部维度给两三条通用走法，措辞全是「可以」。 */
 export function localUsageGuide(answers: JournalClueAnswers): string {
   const lines: string[] = [];
-  const channel = answers.channel;
-  if (channel === 'visual') lines.push('可以把要记的东西画成一张小图。');
-  else if (channel === 'read') lines.push('可以先把零散的话写成文字再整理。');
-  else if (channel === 'audio') lines.push('可以读出声，或录一段自己听。');
-  else if (channel === 'kinesthetic') lines.push('可以边走边念，或用手推一遍。');
-  if (answers.anxiety === 'body') lines.push('心跳快的时候可以先做呼吸练习。');
-  else if (answers.anxiety === 'cognitive') lines.push('念头停不下来时，可以先写下来再理一理。');
-  if (answers.motivation === 'performance') lines.push('可以少看别人的进度，多记自己学会的。');
-  else if (answers.motivation === 'mastery') lines.push('可以先回到内容本身，不盯进度条。');
-  if (answers.stress === 'strict') lines.push('计划没完成时，可以把任务再放轻一点。');
-  else if (answers.stress === 'uncertain') lines.push('被比较搅乱时，可以先回到自己的节奏。');
+  if (has(answers, 'channel', 'visual')) lines.push('可以把要记的东西画成一张小图。');
+  if (has(answers, 'channel', 'read')) lines.push('可以先把零散的话写成文字再整理。');
+  if (has(answers, 'channel', 'audio')) lines.push('可以读出声，或录一段自己听。');
+  if (has(answers, 'channel', 'kinesthetic')) lines.push('可以边走边念，或用手推一遍。');
+  if (has(answers, 'channel', 'teach')) lines.push('可以找人讲一遍，讲不顺的地方记下来。');
+  if (has(answers, 'channel', 'question')) lines.push('可以先做两道题，再回头补没读懂的地方。');
+  if (has(answers, 'anxiety', 'body') || has(answers, 'anxiety', 'both')) lines.push('心跳快的时候可以先做呼吸练习。');
+  else if (has(answers, 'anxiety', 'cognitive')) lines.push('念头停不下来时，可以先写下来再理一理。');
+  else if (has(answers, 'anxiety', 'compare')) lines.push('想看进度时，可以先记一件自己学会的事。');
+  else if (has(answers, 'anxiety', 'avoid')) lines.push('不想碰的时候，可以先只做两分钟。');
+  if (has(answers, 'motivation', 'performance')) lines.push('可以少看别人的进度，多记自己学会的。');
+  else if (has(answers, 'motivation', 'mastery')) lines.push('可以先回到内容本身，不盯进度条。');
+  else if (has(answers, 'motivation', 'use')) lines.push('可以写一句「这个以后用在哪」，再回到眼前。');
+  if (has(answers, 'stress', 'strict')) lines.push('计划没完成时，可以把任务再放轻一点。');
+  else if (has(answers, 'stress', 'uncertain')) lines.push('被比较搅乱时，可以先回到自己的节奏。');
+  else if (has(answers, 'stress', 'pause')) lines.push('需要缓的时候，可以留一格空白再继续。');
   lines.push('这些都可以先试一周，不合适就改。');
   return lines.slice(0, 5).join('\n');
+}
+
+/** 线索页的观察信号：把「发现线索 → 短期观察 → 调整」做实，不评测。 */
+export function clueWatchSignals(answers: JournalClueAnswers): string[] {
+  const signals: string[] = [];
+  if ((answers.channel ?? []).length) {
+    signals.push('这一周留意：用这种方式时，哪一次记得最牢？');
+  }
+  if ((answers.anxiety ?? []).length) {
+    signals.push('紧张时留意：身体先动，还是念头先转？只记一次就够。');
+  }
+  if ((answers.motivation ?? []).length) {
+    signals.push('学完留意：哪一刻你愿意继续，是哪一句带来的？');
+  }
+  if ((answers.stress ?? []).length) {
+    signals.push('计划乱了留意：你更需要放轻，还是先缓一缓？');
+  }
+  return signals.slice(0, 2);
 }
 
 /** 本地脚印：直接列出事实，不评价、不打分。 */
@@ -140,6 +222,14 @@ export function localFootprint(facts: string[]): string {
   if (!facts.length) return '这一段还没有留下看得见的痕迹。空着也没关系，不需要补。';
   const shown = facts.slice(-4);
   return `${shown.join('；')}。这些都是你自己留下的，不用打分。`;
+}
+
+/** 长跨度的本地视角：只说留下了多少痕迹，不评价趋势好坏。 */
+export function localLongView(facts: string[]): string {
+  if (!facts.length) return '这一段还没有留下看得见的痕迹。空着也没关系，不需要补。';
+  const echoes = facts.filter((line) => line.startsWith('写下的话')).length;
+  const plans = facts.length - echoes;
+  return `这一段你留下了 ${plans} 件安排、${echoes} 句自己的话。反复出现的那些，就是你这一段真正放在心上的。`;
 }
 
 /** 边界卡的本地提醒：固定四条里挑一条最通用的，不做个性判断。 */
@@ -156,7 +246,17 @@ export const FOOTPRINT_LABEL: Record<PlanLevel, string> = {
 /** 四级脚印的入口文案：只提醒「做到了什么」，不暗示该做多少。 */
 export const FOOTPRINT_PROMPT: Record<PlanLevel, string> = {
   day: '今天做成了什么',
-  week: '这一周走过了什么',
-  month: '这一个月留下了什么',
-  year: '这一年走过了哪里',
+  week: '想看这一周怎么走过来的，去「山间小路」里的回顾，这里不重复。',
+  month: '这一个月里，什么反复出现？',
+  year: '这一年里，什么一直留在心上？',
 };
+
+/** 锚点拆解的本地版：给两三条可回看的具体指向，不拆成打卡、不评价。 */
+export function localAnchorInsight(text: string): string[] {
+  const core = text.trim().slice(0, 40);
+  return [
+    `你写下的是「${core}」，先把它留着，不用急着变成目标。`,
+    '低落时回到这一句，先看清它在说什么，再决定今天做哪一件。',
+    '它不需要打卡或计分，想改的时候随时可以改。',
+  ];
+}
