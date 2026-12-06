@@ -8,6 +8,7 @@ import {
   hasRuntimeKey,
   getRuntimeModel,
   getRuntimeBase,
+  baseForModel,
   setRuntimeConfig,
   snapshot,
   subscribe,
@@ -55,6 +56,8 @@ export function ModelSettingsModal({ open, onClose }: ModelSettingsModalProps) {
   const chooseModel = (id: string) => {
     setModel(id);
     setCustomModel('');
+    // 点选模型即切到该服务的官方地址，用户不用自己填 Base URL。
+    setBase(baseForModel(id));
     resetMessage();
   };
 

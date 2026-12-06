@@ -13458,6 +13458,12 @@ svg {
   color: var(--ink-soft);
 }
 
+/* 模型弹窗：五个预设模型换成两列后，用途说明单独占一行，避免挤在按钮右侧。 */
+.model-options > .model-option-note {
+  grid-column: 1 / -1;
+  margin-top: 2px;
+}
+
 /* 可选优化：确认现场观感后再取消注释
 .app::after { opacity: .35; }                          // 更淡的底纹
 .panel { backdrop-filter: none; background: var(--panel-strong); } // 更低廉感的实底
