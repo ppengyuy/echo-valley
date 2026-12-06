@@ -1,28 +1,24 @@
 import * as THREE from 'three';
 
 /**
- * 刘看山 3D 模型——按官方三视图（正面 / 侧面 / 背面）一比一还原。
+ * 刘看山 3D 模型——按官方三视图（正面 / 侧面 / 背面）复刻。
  *
- * 与旧版的关键差别：
- * - 侧面图上口鼻部从身体明显前凸，黑鼻子是最前端的圆球；旧版把鼻子嵌在脸上，是扁的。
- * - 耳朵是尖顶、圆底、有厚度的立体耳；旧版是薄片挤出。
- * - 身体用平滑着色（官方是哑光软陶，不是低多边形棱面）。
- * - 手臂是一根微微弯曲的黑管，末端三根小指；旧版是直圆柱加一个球。
- * - 尾巴在背面图里是身体下方中央的一颗白球，位置比旧版更靠下、更靠外。
+ * 官方最关键、最容易被做错的三点：
+ * 1. 身体是「上窄下宽、底部收圆」的水滴形，不是直筒。
+ * 2. 鼻子是占据脸中央的巨大黑球，从侧面看明显前凸；眼睛被挤到两侧，很小。
+ * 3. 手臂是弯曲的黑管，末端三指；耳朵是长尖耳，中间留 V 形凹。
  *
- * 坐标换算：沿用原图 648×1095 的像素量法，S 让耳尖到脚底正好 2.55 世界单位。
- * 全部用基础几何体搭，不依赖外部 GLB：`npm i && npm run dev` 就能跑，断网也有形象。
+ * 比例来自官方三视图实测（角色总高约 425px，耳尖到脚底）：
+ *   耳朵 ≈ 100px(0.60) / 身体 ≈ 240px(1.44) / 腿 ≈ 85px(0.51)，总高映射 2.55。
+ * 全部用基础几何体搭，不依赖外部 GLB。
  */
 
 export type ClickZone = 'nose' | 'eye' | 'ear' | 'tail' | 'head' | 'body';
 
 export interface FoxRig {
   root: THREE.Group;
-  /** 整体：呼吸、下沉、前倾都作用在它上面。 */
   body: THREE.Group;
-  /** 五官（口鼻、眼、鼻、嘴）：歪头与注视作用在它上面。 */
   face: THREE.Group;
-  /** face 的别名，语义化用。 */
   head: THREE.Group;
   eyeL: THREE.Mesh;
   eyeR: THREE.Mesh;
@@ -31,61 +27,49 @@ export interface FoxRig {
   armL: THREE.Group;
   armR: THREE.Group;
   tail: THREE.Group;
-  /** 可点击部位：射线检测只对这些网格做。 */
   nose: THREE.Mesh;
   muzzle: THREE.Mesh;
   mouth: THREE.Mesh;
   clickTargets: THREE.Object3D[];
-  /** 换装挂点：配饰都挂在它下面，跟随身体呼吸。 */
   outfit: THREE.Group;
   mats: THREE.Material[];
   geos: THREE.BufferGeometry[];
 }
 
-const WHITE = 0xfaf9f5;
-const BLACK = 0x1e1e1b;
+const WHITE = 0xf9f8f3;
+const BLACK = 0x1c1c19;
 
-/** 原图 → 世界坐标：耳尖到脚底 1068px 对应 2.55，中心线 y=544、x=324。 */
-const S = 2.55 / 1068;
-const Y = (px: number) => (544 - px) * S;
-/** 以中轴为 0 的横向坐标。 */
-const X = (px: number) => px * S;
-
-/** 哑光软陶质感：高粗糙度、不做平面着色，让法线平滑过渡。 */
+/** 哑光软陶质感：高粗糙度、平滑法线，不做平面着色。 */
 function clay(color: number, rough = 0.92) {
   return new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: 0 });
 }
 
-function blob(r: number, sx = 1, sy = 1, sz = 1, seg = 20) {
+function blob(r: number, sx = 1, sy = 1, sz = 1, seg = 24) {
   const g = new THREE.SphereGeometry(r, seg, Math.max(10, Math.round(seg * 0.72)));
   g.scale(sx, sy, sz);
   return g;
 }
 
 /**
- * 身体侧影（正面量的半宽 px，行号 y）。从下往上给，Lathe 才会把法线朝外。
- * 上窄下宽、底部收圆——和官方正面图一致。
+ * 身体侧影（半径 r，高度 y），从下往上给，Lathe 才会把法线朝外。
+ * 官方正面：底部收圆 → 下腹最宽 → 向上缓慢收窄 → 肩 → 头顶窄。
  */
 const PROFILE: [number, number][] = [
-  [0, 866],
-  [120, 860],
-  [182, 846],
-  [216, 820],
-  [232, 780],
-  [236, 720],
-  [236, 660],
-  [236, 600],
-  [236, 540],
-  [234, 480],
-  [228, 420],
-  [224, 360],
-  [220, 300],
-  [212, 240],
-  [186, 200],
-  [140, 180],
-  [70, 160],
-  [30, 152],
-  [0, 150],
+  [0.00, -0.780],
+  [0.20, -0.775],
+  [0.32, -0.745],
+  [0.42, -0.690],
+  [0.48, -0.600],
+  [0.515, -0.480],
+  [0.520, -0.360],
+  [0.505, -0.220],
+  [0.475, -0.080],
+  [0.435, 0.060],
+  [0.380, 0.180],
+  [0.300, 0.290],
+  [0.205, 0.380],
+  [0.110, 0.445],
+  [0.000, 0.475],
 ];
 
 export function buildFox(): FoxRig {
@@ -96,7 +80,7 @@ export function buildFox(): FoxRig {
     return g;
   };
   const white = clay(WHITE);
-  const black = clay(BLACK, 0.58);
+  const black = clay(BLACK, 0.62);
   mats.push(white, black);
 
   const clickTargets: THREE.Object3D[] = [];
@@ -109,70 +93,79 @@ export function buildFox(): FoxRig {
   const body = new THREE.Group();
   root.add(body);
 
-  /* ---------- 身体：旋转体，平滑着色 ---------- */
-  const points = PROFILE.map(([r, y]) => new THREE.Vector2(X(r), Y(y)));
-  const shell = new THREE.Mesh(take(new THREE.LatheGeometry(points, 52)), white);
-  shell.scale.z = 0.88; // 官方侧面比正面略窄，是那只的厚度感
+  /* ---------- 身体：上窄下宽的水滴形，平滑着色 ---------- */
+  const points = PROFILE.map(([r, y]) => new THREE.Vector2(r, y));
+  const shell = new THREE.Mesh(take(new THREE.LatheGeometry(points, 56)), white);
+  shell.scale.z = 0.82; // 官方侧面比正面略窄，是那只的厚度感
   mark(shell, 'body');
   body.add(shell);
 
   /* ---------- 头部组：歪头时口鼻、鼻、眼、耳一起动 ---------- */
   const face = new THREE.Group();
+  face.position.y = -0.04;
   body.add(face);
 
-  /* 口鼻部：侧面图里从身体前上方伸出的白色圆润凸起。
-     它是鼻子的"底座"，也是正面图里鼻子两侧那圈白。 */
-  const muzzle = new THREE.Mesh(take(blob(1, X(96), X(84), 0.27, 26)), white);
-  muzzle.position.set(0, Y(356), 0.47);
+  /* 口鼻部：侧面图里从身体前上方伸出的白色圆润凸起，是鼻子的底座。 */
+  const muzzle = new THREE.Mesh(take(blob(1, 0.235, 0.205, 0.235, 26)), white);
+  muzzle.position.set(0, 0.015, 0.30);
   mark(muzzle, 'head');
   face.add(muzzle);
 
-  /* 鼻子：官方是端正的黑圆球，位于口鼻部最前端、明显前凸。
-     半径按正面图量到的 ~186px 直径，z 放到口鼻部外面。 */
-  const nose = new THREE.Mesh(take(blob(1, X(86), X(84), X(80), 28)), black);
-  nose.position.set(0, Y(372), 0.69);
+  /* 鼻子：官方识别度最高的特征——占据脸中央的巨大黑球，明显前凸。
+     半径 0.235 ≈ 身体最宽半宽 0.52 的 45%，正面看直径接近身体宽的一半。 */
+  const nose = new THREE.Mesh(take(blob(1, 0.235, 0.225, 0.225, 32)), black);
+  nose.position.set(0, 0.055, 0.470);
   mark(nose, 'nose');
   face.add(nose);
 
   /* 嘴：官方正面没有嘴，只在吐字时从鼻子下方露出一点点。 */
-  const mouth = new THREE.Mesh(take(blob(0.032, 1.6, 0.5, 0.4, 12)), black);
-  mouth.position.set(0, Y(452), 0.52);
+  const mouth = new THREE.Mesh(take(blob(0.03, 1.5, 0.5, 0.4, 12)), black);
+  mouth.position.set(0, -0.155, 0.40);
   mouth.visible = false;
   face.add(mouth);
 
-  /* 眼睛：正面两颗小竖椭圆，位于鼻子两侧略偏上；侧面看只剩一颗。 */
+  /* 眼睛：两颗小竖椭圆，被大鼻子挤到两侧略偏上；侧面看只剩一颗。
+     z 必须放到口鼻部表面之外，否则会被白色球体挡住看不见。
+     另加一个透明的大点击代理，眼睛太小直接用它检测不到。 */
   const makeEye = (side: number) => {
-    const eye = new THREE.Mesh(take(blob(1, X(13), X(19), 0.05, 18)), black);
-    eye.position.set(side * X(152), Y(314), 0.47);
-    mark(eye, 'eye');
+    const eye = new THREE.Mesh(take(blob(1, 0.032, 0.044, 0.026, 18)), black);
+    eye.position.set(side * 0.325, 0.185, 0.470);
     face.add(eye);
+
+    const hit = new THREE.Mesh(
+      take(blob(0.09, 1, 1.2, 0.5, 10)),
+      new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }),
+    );
+    mats.push(hit.material as THREE.Material);
+    hit.position.copy(eye.position);
+    hit.position.z += 0.01;
+    mark(hit, 'eye');
+    face.add(hit);
     return eye;
   };
   const eyeL = makeEye(-1);
   const eyeR = makeEye(1);
 
-  /* 耳朵：尖顶圆底的立体锥，根部埋进头顶。
-     用 Lathe 旋转轮廓，侧面看也是尖的，不是薄片。 */
+  /* 耳朵：尖顶、圆底、有厚度的立体锥，根部埋进头顶；两只之间留 V 形凹。 */
   const makeEar = (side: number) => {
     const group = new THREE.Group();
-    group.position.set(side * X(100), Y(158), -0.03);
-    group.rotation.z = -side * 0.045;
-    group.rotation.x = -0.12; // 微微向后，和官方侧面图一致
+    group.position.set(side * 0.235, 0.400, -0.02);
+    group.rotation.z = -side * 0.10;
+    group.rotation.x = -0.10;
 
-    // 轮廓：半径从底到尖递减，底部圆润
     const earProfile: [number, number][] = [
-      [0.125, 0],
-      [0.152, 0.03],
-      [0.148, 0.075],
-      [0.118, 0.145],
-      [0.078, 0.215],
-      [0.035, 0.275],
-      [0.008, 0.305],
-      [0, 0.315],
+      [0.150, 0.00],
+      [0.163, 0.045],
+      [0.150, 0.115],
+      [0.118, 0.215],
+      [0.078, 0.330],
+      [0.038, 0.455],
+      [0.012, 0.560],
+      [0.000, 0.600],
     ];
     const pts = earProfile.map(([r, h]) => new THREE.Vector2(r, h));
-    const ear = new THREE.Mesh(take(new THREE.LatheGeometry(pts, 18)), white);
-    ear.scale.z = 0.78;
+    const ear = new THREE.Mesh(take(new THREE.LatheGeometry(pts, 20)), white);
+    ear.scale.z = 0.72;
     mark(ear, 'ear');
     group.add(ear);
     face.add(group);
@@ -181,35 +174,35 @@ export function buildFox(): FoxRig {
   const earL = makeEar(-1);
   const earR = makeEar(1);
 
-  /* 手臂：一根微微弯曲的黑管，末端一个掌球 + 三根小指。
-     官方侧面图里手臂是弯的，末端三指清晰可见。 */
-  const armLen = Y(510) - Y(818);
+  /* 手臂：一根弯曲的黑管，末端掌球 + 三根小指。
+     官方侧面图里手臂外张再内收，末端三指清晰可见。 */
+  const armTop = 0.075;
+  const armBottom = -0.660;
+  const armLen = armTop - armBottom;
   const makeArm = (side: number) => {
     const group = new THREE.Group();
-    group.position.set(side * X(266), Y(508), 0.015);
-    group.rotation.z = side * 0.05;
+    group.position.set(side * 0.415, armTop, 0.0);
 
     const curve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(0, 0, 0),
-      new THREE.Vector3(side * 0.015, -armLen * 0.3, 0.025),
-      new THREE.Vector3(side * 0.008, -armLen * 0.66, 0.012),
-      new THREE.Vector3(0, -armLen * 0.93, 0.018),
+      new THREE.Vector3(side * 0.055, -armLen * 0.26, 0.02),
+      new THREE.Vector3(side * 0.072, -armLen * 0.58, 0.01),
+      new THREE.Vector3(side * 0.040, -armLen * 0.88, 0.03),
+      new THREE.Vector3(side * 0.012, -armLen, 0.04),
     ]);
-    const arm = new THREE.Mesh(take(new THREE.TubeGeometry(curve, 14, X(30), 9, false)), black);
+    const arm = new THREE.Mesh(take(new THREE.TubeGeometry(curve, 18, 0.036, 10, false)), black);
     mark(arm, 'body');
     group.add(arm);
 
-    // 掌球
-    const paw = new THREE.Mesh(take(blob(X(36), 0.95, 1.05, 0.9, 14)), black);
-    paw.position.set(0, -armLen * 0.96, 0.02);
+    const paw = new THREE.Mesh(take(blob(0.045, 1, 1.05, 0.9, 14)), black);
+    paw.position.set(side * 0.012, -armLen, 0.04);
     mark(paw, 'body');
     group.add(paw);
 
-    // 三根小指：从掌球向下、略微张开
     for (let i = -1; i <= 1; i++) {
-      const finger = new THREE.Mesh(take(blob(X(11), 0.9, 1.5, 0.9, 10)), black);
-      finger.position.set(i * X(19), -armLen * 1.06 - (i === 0 ? 0.012 : 0), 0.03);
-      finger.rotation.z = i * 0.22;
+      const finger = new THREE.Mesh(take(blob(0.014, 0.9, 1.7, 0.9, 10)), black);
+      finger.position.set(side * 0.012 + i * 0.026, -armLen - 0.036, 0.055);
+      finger.rotation.z = i * 0.20;
       mark(finger, 'body');
       group.add(finger);
     }
@@ -222,27 +215,27 @@ export function buildFox(): FoxRig {
 
   /* 腿脚：黑色圆柱 + 圆润脚掌，正面图脚掌朝前。 */
   for (const side of [-1, 1]) {
-    const legTop = Y(858);
-    const legBottom = Y(1030);
+    const legTop = -0.760;
+    const legBottom = -1.180;
     const leg = new THREE.Mesh(
-      take(new THREE.CylinderGeometry(X(32), X(33), legTop - legBottom, 12)),
+      take(new THREE.CylinderGeometry(0.055, 0.057, legTop - legBottom, 14)),
       black,
     );
-    leg.position.set(side * X(108), (legTop + legBottom) / 2, 0.01);
+    leg.position.set(side * 0.185, (legTop + legBottom) / 2, 0.01);
     mark(leg, 'body');
     body.add(leg);
 
-    const foot = new THREE.Mesh(take(blob(X(50), 1.18, 0.66, 1.5, 16)), black);
-    foot.position.set(side * X(108), Y(1042), 0.06);
+    const foot = new THREE.Mesh(take(blob(1, 0.086, 0.058, 0.125, 16)), black);
+    foot.position.set(side * 0.185, -1.205, 0.055);
     mark(foot, 'body');
     body.add(foot);
   }
 
-  /* 尾巴：背面图里在身体下方中央偏后的一颗白球。 */
+  /* 尾巴：背面图里在身体后下方中央的一颗白球。 */
   const tail = new THREE.Group();
-  tail.position.set(0, Y(706), -0.55);
+  tail.position.set(0, -0.560, -0.475);
   body.add(tail);
-  const tailBall = new THREE.Mesh(take(blob(0.125, 1, 1.08, 0.92, 16)), white);
+  const tailBall = new THREE.Mesh(take(blob(0.145, 1, 1.05, 0.92, 18)), white);
   mark(tailBall, 'tail');
   tail.add(tailBall);
 
@@ -251,24 +244,9 @@ export function buildFox(): FoxRig {
   body.add(outfit);
 
   return {
-    root,
-    body,
-    face,
-    head: face,
-    eyeL,
-    eyeR,
-    earL,
-    earR,
-    armL,
-    armR,
-    tail,
-    nose,
-    muzzle,
-    mouth,
-    clickTargets,
-    outfit,
-    mats,
-    geos,
+    root, body, face, head: face,
+    eyeL, eyeR, earL, earR, armL, armR, tail,
+    nose, muzzle, mouth, clickTargets, outfit, mats, geos,
   };
 }
 

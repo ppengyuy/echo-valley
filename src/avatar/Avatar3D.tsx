@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { buildFox, disposeRig, type FoxRig, type ClickZone } from './rig';
 import { FoxAnimator, type VisualState } from './animator';
-import { applyOutfit, disposeOutfit, nextOutfitIndex, currentOutfit } from './outfit';
+import { applyOutfit, disposeOutfit } from './outfit';
 
 export interface Avatar3DProps {
   state: VisualState;
@@ -22,16 +22,16 @@ export interface Avatar3DProps {
   onFail?: () => void;
   /** 换一个数：眨眼 + 歪头 + 轻挥前爪。 */
   greetKey?: number;
-  /** 换一个数：切下一套装扮。 */
-  outfitKey?: number;
-  /** 点到部位 / 换装时回调，交给上层显示气泡。 */
-  onInteract?: (zone: ClickZone, label: string, combo: boolean) => void;
+  /** 当前造型索引（0 = 本来样子），由上层选择后传入。 */
+  outfitIndex?: number;
+  /** 点到部位时回调，交给上层显示气泡。 */
+  onInteract?: (zone: ClickZone, combo: boolean) => void;
 }
 
 /** 主展示位的 3D 刘看山：透明画布 + 柔和光照，动作由状态机驱动。 */
 export function Avatar3D({
   state, talking, nodKey, wagKey, tracking, walking, focus,
-  onFail, greetKey, outfitKey, onInteract,
+  onFail, greetKey, outfitIndex = 0, onInteract,
 }: Avatar3DProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const animatorRef = useRef<FoxAnimator | null>(null);
@@ -45,6 +45,8 @@ export function Avatar3D({
   live.current = { state, talking, walking, tracking, focus };
   const interactRef = useRef(onInteract);
   interactRef.current = onInteract;
+  const outfitRef = useRef(outfitIndex);
+  outfitRef.current = outfitIndex;
 
   useEffect(() => {
     const host = hostRef.current;
@@ -95,6 +97,9 @@ export function Avatar3D({
 
     rig.root.scale.setScalar(0.98);
     scene.add(rig.root);
+    if (outfitRef.current > 0) {
+      outfitGroupRef.current = applyOutfit(rig, outfitRef.current);
+    }
     if (import.meta.env.DEV) {
       (window as unknown as { __kanshan?: { rig: FoxRig; scene: THREE.Scene } }).__kanshan = { rig, scene };
     }
@@ -147,7 +152,7 @@ export function Avatar3D({
     };
     window.addEventListener('pointermove', onPointer, { passive: true });
 
-    /* ---------- 点击部位检测（射线）：点到哪里给对应反馈 + 换装 ---------- */
+    /* ---------- 点击部位检测（射线）：点到哪里就只做哪里的反馈，不换装 ---------- */
     const raycaster = new THREE.Raycaster();
     const pointerNdc = new THREE.Vector2();
     const onClick = (e: MouseEvent) => {
@@ -160,11 +165,7 @@ export function Avatar3D({
       const hits = raycaster.intersectObjects(rig.clickTargets, false);
       const zone: ClickZone = hits.length ? (hits[0].object.userData.zone as ClickZone) : 'body';
       const combo = animator.interact(zone);
-      // 点身体任意位置都换装
-      const idx = nextOutfitIndex();
-      if (outfitGroupRef.current) disposeOutfit(outfitGroupRef.current);
-      outfitGroupRef.current = applyOutfit(rig, idx);
-      interactRef.current?.(zone, currentOutfit().label, combo);
+      interactRef.current?.(zone, combo);
     };
     canvas.addEventListener('click', onClick);
 
@@ -258,15 +259,16 @@ export function Avatar3D({
     animatorRef.current?.greet();
   }, [greetKey]);
 
-  // 外部（如 2D 降级按钮）触发换装
+  // 造型由上层明确选择：索引变化时才替换，不自动循环
   useEffect(() => {
-    if (!outfitKey) return;
     const rig = rigRef.current;
     if (!rig) return;
-    const idx = nextOutfitIndex();
-    if (outfitGroupRef.current) disposeOutfit(outfitGroupRef.current);
-    outfitGroupRef.current = applyOutfit(rig, idx);
-  }, [outfitKey]);
+    if (outfitGroupRef.current) {
+      disposeOutfit(outfitGroupRef.current);
+      outfitGroupRef.current = null;
+    }
+    if (outfitIndex > 0) outfitGroupRef.current = applyOutfit(rig, outfitIndex);
+  }, [outfitIndex]);
 
   useEffect(() => () => animatorRef.current?.setTalking(false), []);
 

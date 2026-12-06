@@ -2,7 +2,7 @@ import { Component, Suspense, lazy, useEffect, useMemo, useRef, useState, type R
 import type { MoodKind } from '../types';
 import type { VisualState } from './animator';
 import type { ClickZone } from './rig';
-import { currentOutfit } from './outfit';
+import { OUTFITS } from './outfit';
 
 const Avatar3D = lazy(() => import('./Avatar3D').then((m) => ({ default: m.Avatar3D })));
 
@@ -20,19 +20,17 @@ export interface LiuKanshanProps {
   talking?: boolean;
 }
 
-/** 点它时轮流出的话，保持刘看山「不评判、不催促」的口吻。 */
-const GREETINGS = ['嗯，我在。', '慢慢来，不着急。', '你说，我听着。', '今天也辛苦啦。'];
-/** 点到不同部位的轻声回应。 */
+/** 点到不同部位的轻声回应，保持刘看山「不评判、不催促」的口吻。 */
 const ZONE_LINES: Record<ClickZone, string[]> = {
-  nose: ['嗯？轻点～', '鼻子痒痒的。'],
-  eye: ['被你发现了。', '我在看呢。'],
+  nose: ['嗯？鼻子痒痒的。', '轻轻点了一下，我的鼻子。'],
+  eye: ['被你发现了。', '我在看着呢。'],
   ear: ['耳朵还在。', '别揪太长呀。'],
-  tail: ['尾巴给你摸。', '嘿嘿。'],
+  tail: ['尾巴给你摸。', '嘿嘿，怕痒。'],
   head: ['摸摸头，好啦。', '嗯，收到。'],
   body: ['嗯，我在。', '慢慢来，不着急。', '你说，我听着。', '今天也辛苦啦。'],
 };
 
-/** 心情 → 轻姿态。删除了深夜打盹；只做 2–3 档差别，不做夸张表演。 */
+/** 心情 → 轻姿态。不做深夜打盹；只做 2–3 档差别，不夸张表演。 */
 function toVisualState(mood: MoodKind | undefined, tracking: boolean, walking: boolean, talking: boolean): VisualState {
   if (talking) return 'listening';
   if (walking) return 'thinking';
@@ -78,10 +76,8 @@ class AvatarBoundary extends Component<{ fallback: ReactNode; children: ReactNod
 
 /**
  * 刘看山 3D 可动形象。
- *
- * 优先用 Three.js 渲染轻量模型（骨骼层级 + 状态机 + 点部位互动 + 换装 + 口型），
- * 无 WebGL、模型加载失败、上下文丢失、组件异常时自动降级为原来的 2D 形象，
- * 界面不报错、不空窗。
+ * 点不同部位 → 各自的轻动作和回应；想换装 → 点一下造型按钮打开选择面板，明确选一套。
+ * 无 WebGL、上下文丢失、组件异常时自动降级为 2D 形象。
  */
 export function LiuKanshan({
   className = '',
@@ -97,13 +93,13 @@ export function LiuKanshan({
   const [failed, setFailed] = useState(false);
   const [greeting, setGreeting] = useState<string | null>(null);
   const [greetKey, setGreetKey] = useState(0);
-  const [outfitKey, setOutfitKey] = useState(0);
+  const [outfitIndex, setOutfitIndex] = useState(0);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const greetIndex = useRef(0);
   const timerRef = useRef(0);
 
   const support = useMemo(() => hasWebGL(), []);
   const visual = toVisualState(mood, tracking, walking, talking);
-  // 兜底不套 Fox 组件：调用方可能把它放在 <button> 里，Fox 的 interactive 会再套一层按钮。
   const fallback = (
     <img className="fox-img" src={`${import.meta.env.BASE_URL}liukanshan.webp`} alt="" draggable={false} />
   );
@@ -116,18 +112,8 @@ export function LiuKanshan({
     timerRef.current = window.setTimeout(() => setGreeting(null), 2100);
   };
 
-  // 2D 降级时点一下：也可以换装提示 + 招呼
-  const greet = () => {
-    if (!interactive) return;
-    const next = GREETINGS[greetIndex.current % GREETINGS.length];
-    greetIndex.current += 1;
-    setGreetKey((k) => k + 1);
-    setOutfitKey((k) => k + 1);
-    showLine(`${currentOutfit().label} · ${next}`);
-  };
-
-  // 3D 的点部位回调
-  const onInteract = (zone: ClickZone, label: string, combo: boolean) => {
+  // 3D 点部位：只做对应动作 + 气泡，不换装
+  const onInteract = (zone: ClickZone, combo: boolean) => {
     if (combo) {
       showLine('连点五次！刘看山转了个圈～');
       return;
@@ -135,7 +121,23 @@ export function LiuKanshan({
     const lines = ZONE_LINES[zone];
     const line = lines[greetIndex.current % lines.length];
     greetIndex.current += 1;
-    showLine(`${label} · ${line}`);
+    showLine(line);
+  };
+
+  // 2D 降级时点形象：轻招呼
+  const greetFallback = () => {
+    if (!interactive) return;
+    const lines = ZONE_LINES.body;
+    const line = lines[greetIndex.current % lines.length];
+    greetIndex.current += 1;
+    setGreetKey((k) => k + 1);
+    showLine(line);
+  };
+
+  const chooseOutfit = (index: number) => {
+    setOutfitIndex(index);
+    setPickerOpen(false);
+    showLine(`${OUTFITS[index].label} · 换好啦。`);
   };
 
   const use3d = support && !failed;
@@ -145,62 +147,87 @@ export function LiuKanshan({
     nodKey ? 'is-nodding' : ''
   }`;
 
-  const inner = (
-    <>
-      {interactive ? (
-        <>
-          <span className="fox-aura" aria-hidden="true" />
-          <span className="fox-sparkles" aria-hidden="true">
-            <i />
-            <i />
-            <i />
-          </span>
-          <span className="fox-bubble" role="status" aria-live="polite">
-            {greeting}
-          </span>
-        </>
-      ) : null}
-      {use3d ? (
-        <AvatarBoundary fallback={fallback}>
-          <Suspense fallback={fallback}>
-            <Avatar3D
-              state={visual}
-              talking={talking}
-              nodKey={nodKey}
-              wagKey={wagKey}
-              tracking={tracking}
-              walking={walking}
-              focus={focus}
-              greetKey={greetKey}
-              outfitKey={outfitKey}
-              onInteract={onInteract}
-              onFail={() => setFailed(true)}
-            />
-          </Suspense>
-        </AvatarBoundary>
-      ) : (
-        fallback
-      )}
-    </>
+  const stage = use3d ? (
+    <AvatarBoundary fallback={fallback}>
+      <Suspense fallback={fallback}>
+        <Avatar3D
+          state={visual}
+          talking={talking}
+          nodKey={nodKey}
+          wagKey={wagKey}
+          tracking={tracking}
+          walking={walking}
+          focus={focus}
+          greetKey={greetKey}
+          outfitIndex={outfitIndex}
+          onInteract={onInteract}
+          onFail={() => setFailed(true)}
+        />
+      </Suspense>
+    </AvatarBoundary>
+  ) : (
+    fallback
   );
 
-  if (interactive) {
-    return (
-      <button
-        type="button"
-        className={classes}
-        onClick={greet}
-        aria-label="和刘看山打个招呼，点一下换件衣服"
-        title="点一下，和刘看山打个招呼，还能换装"
-      >
-        {inner}
-      </button>
-    );
-  }
-
   return (
-    <span className={classes} aria-hidden="true">
-      {inner}
+    <span className={`fox-stage ${interactive ? 'is-interactive' : ''}`}>
+      <span className={classes} aria-hidden="true">
+        {interactive ? (
+          <>
+            <span className="fox-aura" aria-hidden="true" />
+            <span className="fox-sparkles" aria-hidden="true">
+              <i />
+              <i />
+              <i />
+            </span>
+            <span className="fox-bubble" role="status" aria-live="polite">
+              {greeting}
+            </span>
+          </>
+        ) : null}
+        {stage}
+      </span>
+
+      {interactive ? (
+        <>
+          {!use3d ? (
+            <button
+              type="button"
+              className="fox-tap"
+              onClick={greetFallback}
+              aria-label="和刘看山打个招呼"
+              title="点一下打个招呼"
+            />
+          ) : null}
+          <button
+            type="button"
+            className={`fox-outfit-btn ${pickerOpen ? 'is-open' : ''}`}
+            onClick={() => setPickerOpen((v) => !v)}
+            aria-label="给刘看山换装"
+            aria-expanded={pickerOpen}
+            title="给刘看山换装"
+          >
+            换装
+          </button>
+          {pickerOpen ? (
+            <span className="fox-outfit-panel" role="group" aria-label="选择造型">
+              <span className="fox-outfit-title">选个造型</span>
+              {OUTFITS.map((o, i) => (
+                <button
+                  type="button"
+                  key={o.id}
+                  className={`fox-outfit-item ${i === outfitIndex ? 'is-active' : ''}`}
+                  onClick={() => chooseOutfit(i)}
+                  aria-pressed={i === outfitIndex}
+                >
+                  {o.label}
+                </button>
+              ))}
+              <span className="fox-outfit-note">当前：{OUTFITS[outfitIndex].label}</span>
+            </span>
+          ) : null}
+        </>
+      ) : null}
     </span>
   );
 }
