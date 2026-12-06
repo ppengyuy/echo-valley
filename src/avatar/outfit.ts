@@ -98,6 +98,10 @@ export function buildOutfit(index: number, _rig: FoxRig): THREE.Group {
     band.rotation.z = 0;
   }
 
+  // GLB 官方模型的头比手搓骨架更宽更高，配饰整体放大一档以贴合。
+  // 围绕身体中心（y≈0）缩放，头饰更高、围巾更宽，位置同步外扩。
+  group.scale.setScalar(1.12);
+  group.position.y = -0.06;
   return group;
 }
 

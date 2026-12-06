@@ -69,6 +69,9 @@ cover.png
 cover.old.png
 cover-square.old.png
 
+# 模型原始素材（用户提供的 20MB 未压缩 GLB，仅本地保留；线上用 public/models 里的压缩版）
+332d0a78-*/
+
 # 系统
 .DS_Store
 Thumbs.db

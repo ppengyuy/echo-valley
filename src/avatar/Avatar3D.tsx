@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { buildFox, disposeRig, type FoxRig, type ClickZone } from './rig';
 import { FoxAnimator, type VisualState } from './animator';
 import { applyOutfit, disposeOutfit } from './outfit';
+import { loadLiukanshan, disposeGlb } from './glbModel';
 
 export interface Avatar3DProps {
   state: VisualState;
@@ -28,7 +29,22 @@ export interface Avatar3DProps {
   onInteract?: (zone: ClickZone, combo: boolean) => void;
 }
 
-/** 主展示位的 3D 刘看山：透明画布 + 柔和光照，动作由状态机驱动。 */
+/**
+ * 根据 GLB 命中点的局部坐标（居中后、缩放前的模型坐标）判断部位。
+ * 实测：鼻子 z≈0.95~1.0、y≈0.3~0.5；耳朵 y>0.5；眼睛 y≈0.3~0.45 两侧；身体 z≈0.3~0.4。
+ */
+function zoneFromLocal(lx: number, ly: number, lz: number): ClickZone {
+  // 吻部前端（z 最大）是鼻子，优先判定
+  if (lz > 0.86 && ly > 0.10) return 'nose';
+  // 头顶两侧：local y 高且 z 较小的是耳朵
+  if (ly > 0.55) return 'ear';
+  // 眼睛：鼻子两侧、与鼻子同高附近、略微偏 x
+  if (ly > 0.28 && ly < 0.58 && Math.abs(lx) > 0.10) return 'eye';
+  if (lz > 0.80 && ly > 0.10) return 'nose';
+  return 'body';
+}
+
+/** 主展示位的 3D 刘看山：GLB 官方模型 + 骨架驱动的整体动作。 */
 export function Avatar3D({
   state, talking, nodKey, wagKey, tracking, walking, focus,
   onFail, greetKey, outfitIndex = 0, onInteract,
@@ -54,7 +70,7 @@ export function Avatar3D({
 
     let renderer: THREE.WebGLRenderer;
     try {
-      renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' });
+      renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'default' });
     } catch (err) {
       if (import.meta.env.DEV) console.warn('[kanshan] WebGL 初始化失败，降级 2D', err);
       failRef.current?.();
@@ -86,25 +102,23 @@ export function Avatar3D({
     camera.position.set(0, -0.06, 7.1);
     camera.lookAt(0, -0.06, 0);
 
-    // 柔和环境光 + 一盏方向光，不做实时阴影，低配机器也带得动
-    scene.add(new THREE.HemisphereLight(0xffffff, 0xd8ddd4, 1.4));
-    const key = new THREE.DirectionalLight(0xfff8ee, 1.2);
+    // 柔和环境光 + 一盏方向光
+    scene.add(new THREE.HemisphereLight(0xffffff, 0xd8ddd4, 1.5));
+    const key = new THREE.DirectionalLight(0xfff8ee, 1.35);
     key.position.set(1.6, 2.6, 3.2);
     scene.add(key);
-    const fill = new THREE.DirectionalLight(0xdfe9f2, 0.5);
+    const fill = new THREE.DirectionalLight(0xdfe9f2, 0.6);
     fill.position.set(-2, 1.2, 1.4);
     scene.add(fill);
 
     rig.root.scale.setScalar(0.98);
     scene.add(rig.root);
-    if (outfitRef.current > 0) {
-      outfitGroupRef.current = applyOutfit(rig, outfitRef.current);
-    }
+
     if (import.meta.env.DEV) {
-      (window as unknown as { __kanshan?: { rig: FoxRig; scene: THREE.Scene } }).__kanshan = { rig, scene };
+      (window as unknown as { __kanshan?: { rig: FoxRig; scene: THREE.Scene; camera: THREE.PerspectiveCamera } }).__kanshan = { rig, scene, camera };
     }
 
-    // 一小片地面软影，让它「坐」在那儿，而不是飘着
+    // 一小片地面软影
     const shadowTex = makeShadowTexture();
     const shadow = new THREE.Mesh(
       new THREE.CircleGeometry(0.72, 24),
@@ -119,15 +133,53 @@ export function Avatar3D({
     animator.setState(state);
     animator.setTalking(talking);
 
+    /* ---------- 加载官方 GLB：隐藏手搓可见几何，用 GLB 作为主体 ---------- */
+    let glbGroup: THREE.Group | null = null;
+    let disposed = false;
+    loadLiukanshan()
+      .then((group) => {
+        if (disposed) {
+          disposeGlb(group);
+          return;
+        }
+        glbGroup = group;
+        // 隐藏手搓可见几何（保留骨架与 outfit 挂件）；GLB 挂到 face 下跟随点头/注视。
+        rig.body.traverse((obj) => {
+          if (!(obj instanceof THREE.Mesh)) return;
+          // 保留造型挂件子树
+          let p: THREE.Object3D | null = obj;
+          while (p) {
+            if (p === rig.outfit) return;
+            p = p.parent;
+          }
+          obj.visible = false;
+        });
+        rig.face.add(group);
+        // 造型若已选，重新挂一次（outfit 挂件保持可见）
+        if (outfitRef.current > 0) {
+          if (outfitGroupRef.current) {
+            disposeOutfit(outfitGroupRef.current);
+            outfitGroupRef.current = null;
+          }
+          outfitGroupRef.current = applyOutfit(rig, outfitRef.current);
+        }
+      })
+      .catch((err) => {
+        if (import.meta.env.DEV) console.warn('[kanshan] GLB 加载失败，使用手搓模型降级', err);
+        // 加载失败：手搓几何保持可见，动画照常
+      });
+
+    if (outfitRef.current > 0 && !glbGroup) {
+      outfitGroupRef.current = applyOutfit(rig, outfitRef.current);
+    }
+
     const reduceQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
     const applyScale = () => {
-      // 只认系统的「减少动态效果」；不再按深夜自动压低——那条已删。
       animator.setMotionScale(reduceQuery.matches ? 0.3 : 1);
     };
     applyScale();
     reduceQuery.addEventListener?.('change', applyScale);
 
-    // 尺寸跟随容器
     const resize = () => {
       const w = host.clientWidth || 128;
       const h = host.clientHeight || 166;
@@ -140,7 +192,6 @@ export function Avatar3D({
     const ro = new ResizeObserver(resize);
     ro.observe(host);
 
-    // 指针注视
     const onPointer = (e: PointerEvent) => {
       if (!live.current.tracking) {
         animator.setPointer(0, 0, false);
@@ -152,7 +203,7 @@ export function Avatar3D({
     };
     window.addEventListener('pointermove', onPointer, { passive: true });
 
-    /* ---------- 点击部位检测（射线）：点到哪里就只做哪里的反馈，不换装 ---------- */
+    /* ---------- 点击部位检测：优先射 GLB，按命中点局部坐标判断 ---------- */
     const raycaster = new THREE.Raycaster();
     const pointerNdc = new THREE.Vector2();
     const onClick = (e: MouseEvent) => {
@@ -162,19 +213,25 @@ export function Avatar3D({
         -((e.clientY - rect.top) / rect.height) * 2 + 1,
       );
       raycaster.setFromCamera(pointerNdc, camera);
-      const hits = raycaster.intersectObjects(rig.clickTargets, false);
-      const zone: ClickZone = hits.length ? (hits[0].object.userData.zone as ClickZone) : 'body';
+      let zone: ClickZone = 'body';
+      if (glbGroup) {
+        const hits = raycaster.intersectObject(glbGroup, true);
+        if (hits.length) {
+          const local = glbGroup.worldToLocal(hits[0].point.clone());
+          zone = zoneFromLocal(local.x, local.y, local.z);
+        }
+      } else {
+        const hits = raycaster.intersectObjects(rig.clickTargets, false);
+        if (hits.length) zone = hits[0].object.userData.zone as ClickZone;
+      }
       const combo = animator.interact(zone);
       interactRef.current?.(zone, combo);
     };
     canvas.addEventListener('click', onClick);
 
-    // 不可见时停帧，省电
     let pageVisible = document.visibilityState === 'visible';
     let onScreen = true;
-    const onVisibility = () => {
-      pageVisible = document.visibilityState === 'visible';
-    };
+    const onVisibility = () => { pageVisible = document.visibilityState === 'visible'; };
     document.addEventListener('visibilitychange', onVisibility);
     const io = new IntersectionObserver((entries) => {
       onScreen = entries.some((en) => en.isIntersecting);
@@ -208,6 +265,7 @@ export function Avatar3D({
     raf = requestAnimationFrame(loop);
 
     return () => {
+      disposed = true;
       cancelAnimationFrame(raf);
       window.removeEventListener('pointermove', onPointer);
       canvas.removeEventListener('click', onClick);
@@ -221,6 +279,7 @@ export function Avatar3D({
         disposeOutfit(outfitGroupRef.current);
         outfitGroupRef.current = null;
       }
+      if (glbGroup) disposeGlb(glbGroup);
       disposeRig(rig);
       rigRef.current = null;
       shadowTex.dispose();
@@ -230,36 +289,15 @@ export function Avatar3D({
       renderer.forceContextLoss();
       canvas.remove();
     };
-    // 只初始化一次；状态变化走 ref
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => {
-    const a = animatorRef.current;
-    if (!a) return;
-    a.setState(state);
-  }, [state]);
+  useEffect(() => { animatorRef.current?.setState(state); }, [state]);
+  useEffect(() => { a11ySetFocus(animatorRef.current, focus); }, [focus]);
+  useEffect(() => { if (nodKey) animatorRef.current?.nod(); }, [nodKey]);
+  useEffect(() => { if (wagKey) animatorRef.current?.wag(); }, [wagKey]);
+  useEffect(() => { if (greetKey) animatorRef.current?.greet(); }, [greetKey]);
 
-  useEffect(() => {
-    a11ySetFocus(animatorRef.current, focus);
-  }, [focus]);
-
-  useEffect(() => {
-    if (!nodKey) return;
-    animatorRef.current?.nod();
-  }, [nodKey]);
-
-  useEffect(() => {
-    if (!wagKey) return;
-    animatorRef.current?.wag();
-  }, [wagKey]);
-
-  useEffect(() => {
-    if (!greetKey) return;
-    animatorRef.current?.greet();
-  }, [greetKey]);
-
-  // 造型由上层明确选择：索引变化时才替换，不自动循环
   useEffect(() => {
     const rig = rigRef.current;
     if (!rig) return;
@@ -279,7 +317,6 @@ function a11ySetFocus(a: FoxAnimator | null, on: boolean | undefined): void {
   a?.setFocus(!!on);
 }
 
-/** 用一张径向渐变当接触阴影，省掉 shadowMap。 */
 function makeShadowTexture(): THREE.Texture {
   const size = 128;
   const cv = document.createElement('canvas');
