@@ -1,5 +1,12 @@
 import { requestReply } from './llm';
+import { withPersonal, type PersonalContext } from '../data/journal';
 import type { PlanLevel } from '../types';
+
+/**
+ * 五页生成函数的共同升级：每个函数的入参都带 `PersonalContext`（本人回音 / 计划事实），
+ * 并把它拼进提示词。这样线索识别、用法解读、脚印回顾、价值拆解、当下提醒都落在
+ * 「这个人自己的记录」上，而不是对谁都成立的通用说法。没有记录时明确说没有，不编造。
+ */
 
 /**
  * 山谷手账的生成入口。
@@ -35,7 +42,7 @@ const BLOCK = [
 
 /**
  * 第三人称归一到第二人称。
- * 直答常把 prompt 里的「你」回成「该用户 / 他 / 这位同学」，直接丢弃会浪费整次请求；
+ * 模型常把 prompt 里的「你」回成「该用户 / 他 / 这位同学」，直接丢弃会浪费整次请求；
  * 先做一次温和替换，仍带定性标签的再由 tidy 拦下。
  */
 function secondPerson(raw: string): string {
@@ -70,50 +77,61 @@ async function ask(system: string, user: string): Promise<string | null> {
       { role: 'system', content: system },
       { role: 'user', content: user },
     ],
-    { preferZhida: true },
+    { preferRuntime: true },
   );
   return raw ? tidy(raw, 420) : null;
 }
 
 /* ---------- 1. 我怎么学：线索描述 ---------- */
 
-const CLUE_GUARD = `你在帮备考的人把几个自选的具体情境，拼成一句温和的参考线索。
+const CLUE_GUARD = `你在帮备考的人把「他选的具体情境」和「他自己写下的记录」对在一起，拼成一句温和的参考线索。
 线索只是参考，不是测评结论，更不是人格标签。
-只输出 1–2 句，不超过 90 字，用「你可能更习惯……可以先这样试试，先用一周看看准不准」这类不确定口吻，全程用「你」称呼对方。
-必须提到他选到的具体做法（比如画成图、读出声、讲给别人听、先做题），不要只说抽象的学习风格。
+只输出 2–3 句，不超过 130 字，用「你选到的是……而你写下的……更像是……先用一周看看准不准」这类不确定口吻，全程用「你」。
+第一句点出他选到的具体做法（画成图、读出声、讲给别人听、先做题等）；若记录里有和它吻合或相矛盾的真实例子，第二句轻轻点出来；最后一句留一句观察方向。
 不要出分数、不要「你是 XX 型 / 你属于」这类定性、不要诊断、不要推荐资料或课程、不要鼓励口号。
 不要编号、不要 Markdown、不要解释你在做什么。`;
 
-/** 把用户选的具体情境写成一句线索；全没选时返回 null。 */
-export async function generateClueLine(scenes: string[]): Promise<string | null> {
+/** 把用户选的具体情境连同他的真实记录，写成一句可核对的线索；全没选时返回 null。 */
+export async function generateClueLine(scenes: string[], personal: PersonalContext): Promise<string | null> {
   if (!scenes.length) return null;
-  return ask(CLUE_GUARD, `你选到的情境是：${scenes.join('；')}。请写成一句参考线索。`);
+  return ask(
+    CLUE_GUARD,
+    withPersonal(`你选到的情境是：${scenes.join('；')}。请写成一句参考线索。`, personal),
+  );
 }
 
 /* ---------- 2. 我的用法：个性化说明书 ---------- */
 
-const USAGE_GUARD = `你在帮备考的人，把他自选的具体情境写成一份「给自己的用法」。
-只写现在就能做的小动作，落到具体入口，例如「画成小图」「读出声」「先做题再回头」「呼吸练习」「先回归内容本身」「少看别人的进度」。
-只输出 3–5 条，每条一句话、不超过 32 字，全部用「可以试试 / 不妨 / 先」这类建议口吻，全程用「你」或无人称，把选择交回给他。
+const USAGE_GUARD = `你在帮备考的人，把「他选到的线索」「他写下的原因」和「他自己排过、写过的记录」拼成一份给自己的用法。
+每条动作必须落到他记录里真实出现过的事：他排过的那件事、他写过的那句话、他卡住的那个节点；不要用对谁都成立的通用建议。
+只写现在就能做的小动作，例如「把那件事画成小图」「把写过的那句读出声」「先做一道题再回头」「在那个留白格先歇一歇」「把视线挪回自己这一页」。
+只输出 3–5 条，每条一句话、不超过 40 字，全部用「可以试试 / 不妨 / 先」这类口吻，全程用「你」或无人称，把选择交回给他。
 不要出分数、不要贴标签、不要诊断、不要推荐资料课程或报班、不要承诺提分或上岸、不要鼓励口号。
 不要编号、不要 Markdown、不要小标题。`;
 
-export async function generateUsageGuide(clueLine: string, anchor: string | null): Promise<string | null> {
+export async function generateUsageGuide(
+  clueLine: string,
+  anchor: string | null,
+  personal: PersonalContext,
+): Promise<string | null> {
   const raw = await requestReply(
     [
       { role: 'system', content: USAGE_GUARD },
       {
         role: 'user',
-        content: [
-          `你选到的线索：${clueLine}`,
-          anchor ? `你自己写下的原因：${anchor}` : '',
-          '请写成 3–5 条给自己的用法，每条一句话。',
-        ]
-          .filter(Boolean)
-          .join('\n'),
+        content: withPersonal(
+          [
+            `你选到的线索：${clueLine}`,
+            anchor ? `你自己写下的原因：${anchor}` : '',
+            '请写成 3–5 条给自己的用法，每条落到上面记录里具体的一件事，不要写通用建议。',
+          ]
+            .filter(Boolean)
+            .join('\n'),
+          personal,
+        ),
       },
     ],
-    { preferZhida: true },
+    { preferRuntime: true },
   );
   if (!raw) return null;
   const lines = secondPerson(raw)
@@ -160,6 +178,7 @@ const LONG_VIEW_GUARD = (label: string) => `你在陪一个备考的人，看${l
 export async function generateFootprint(
   level: PlanLevel,
   facts: string[],
+  personal: PersonalContext,
   longView = false,
 ): Promise<string | null> {
   if (!facts.length) return null;
@@ -173,13 +192,16 @@ export async function generateFootprint(
       { role: 'system', content: system },
       {
         role: 'user',
-        content: `${label}留下的痕迹（越靠后越晚）：\n${facts
-          .slice(0, 16)
-          .map((line) => `- ${line}`)
-          .join('\n')}\n\n${task}`,
+        content: [
+          personal.goal ? `这个人给自己的方向：${personal.goal}\n` : '',
+          `${label}留下的痕迹（越靠后越晚）：\n${facts
+            .slice(0, 16)
+            .map((line) => `- ${line}`)
+            .join('\n')}\n\n${task}`,
+        ].join(''),
       },
     ],
-    { preferZhida: true },
+    { preferRuntime: true },
   );
   if (!raw) return null;
   const lines = secondPerson(raw)
@@ -208,15 +230,15 @@ const ANCHOR_GUARD = `把一个人写下的「我为什么备考」整理成一�
 不要安慰、不要建议、不要评价、不要总结成道理、不要改掉原来的口气。
 只输出整理后的这一句，不超过 60 字，句末用句号。不要引号、不要 Markdown、不要解释。`;
 
-export async function generateAnchorLine(text: string): Promise<string | null> {
+export async function generateAnchorLine(text: string, personal: PersonalContext): Promise<string | null> {
   const trimmed = text.trim();
   if (trimmed.length < 8) return null;
   const raw = await requestReply(
     [
       { role: 'system', content: ANCHOR_GUARD },
-      { role: 'user', content: `原话：\n${trimmed.slice(0, 200)}` },
+      { role: 'user', content: withPersonal(`原话：\n${trimmed.slice(0, 200)}`, personal) },
     ],
-    { preferZhida: true },
+    { preferRuntime: true },
   );
   // 锚点保留原意，允许第一人称；只做最小清洗与硬边界检查。
   const clean = raw
@@ -230,22 +252,29 @@ export async function generateAnchorLine(text: string): Promise<string | null> {
   return clean;
 }
 
-const INSIGHT_GUARD = `你在帮备考的人拆一拆他自己写下的「我为什么走这条路」。
+const INSIGHT_GUARD = `你在帮备考的人拆一拆他自己写下的「我为什么走这条路」，并对照他自己写过的记录。
 把这一句拆成 2–3 个更具体的价值锚点：他在意的是什么、这件事指向哪里、低落时可以回到哪一句。
+若他的记录里有和这句话呼应或矛盾的具体事，让锚点落到那件事上，不要写成对谁都成立的大道理。
 每一条是一句可回看的具体指向，不是目标、不是打卡、不是任务清单、不是进度条。
-只输出 2–3 行，每行不超过 34 字，用第二人称或无人称，不要编号、不要 Markdown、不要小标题。
+只输出 2–3 行，每行不超过 40 字，用第二人称或无人称，不要编号、不要 Markdown、不要小标题。
 不要出分数、不要评价他、不要预测结果、不要给建议或口号、不要补原文没有的事实。`;
 
-/** 把价值锚点拆成 2–3 条可回看的具体指向，不拆成打卡。 */
-export async function generateAnchorInsight(anchor: string): Promise<string[] | null> {
+/** 把价值锚点连同本人记录拆成 2–3 条可回看的具体指向，不拆成打卡。 */
+export async function generateAnchorInsight(anchor: string, personal: PersonalContext): Promise<string[] | null> {
   const trimmed = anchor.trim();
   if (trimmed.length < 8) return null;
   const raw = await requestReply(
     [
       { role: 'system', content: INSIGHT_GUARD },
-      { role: 'user', content: `你写下的原话：\n${trimmed.slice(0, 200)}\n\n请拆成 2–3 个价值锚点。` },
+      {
+        role: 'user',
+        content: withPersonal(
+          `你写下的原话：\n${trimmed.slice(0, 200)}\n\n请拆成 2–3 个价值锚点。`,
+          personal,
+        ),
+      },
     ],
-    { preferZhida: true },
+    { preferRuntime: true },
   );
   if (!raw) return null;
   const lines = secondPerson(raw)
@@ -270,20 +299,27 @@ export async function generateAnchorInsight(anchor: string): Promise<string[] | 
 
 const BOUNDARY_GUARD = `你在给备考的人一句很短的提醒，帮他避开常见的内耗。
 只从这几条里挑最贴近他当下的一条说：别刻意制造亢奋、别刷经验帖比进度、累到身体吃不消就先歇、这些工具不定义一个人能不能考好。
-只输出 1 句，不超过 45 字，用平常聊天的话说，全程用「你」，不要命令、不要说道。
+如果他写下的话里出现「看别人进度/比时间/不敢休息」，就挑对应那条，并轻轻点到他写过的那件事。
+只输出 1 句，不超过 50 字，用平常聊天的话说，全程用「你」，不要命令、不要说道。
 不要诊断、不要贴标签、不要鼓励口号、不要编号、不要 Markdown。
 不要用「你应该 / 你必须 / 建议你」，改成「可以……」或直接陈述。`;
 
-export async function generateBoundaryNote(context: string): Promise<string | null> {
+export async function generateBoundaryNote(
+  context: string,
+  personal: PersonalContext,
+): Promise<string | null> {
   const raw = await requestReply(
     [
       { role: 'system', content: BOUNDARY_GUARD },
       {
         role: 'user',
-        content: `你现在的状态：${context || '还没留下什么线索'}。请挑最贴近的一句提醒。`,
+        content: withPersonal(
+          `你现在的状态：${context || '还没留下什么线索'}。请挑最贴近的一句提醒。`,
+          personal,
+        ),
       },
     ],
-    { preferZhida: true },
+    { preferRuntime: true },
   );
   const clean = raw ? tidy(raw, 60) : null;
   if (!clean || /(你应该|你必须|建议你|加油|上岸|提分)/.test(clean)) return null;

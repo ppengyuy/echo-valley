@@ -1,4 +1,77 @@
-import type { JournalClueAnswers, PlanLevel } from '../types';
+import type { Echo, JournalClueAnswers, Plan, PlanLevel } from '../types';
+import { isoDate } from '../utils/date';
+import { addDays } from '../utils/date';
+
+/**
+ * 个性化分析的输入底座：把用户自己的记录压成一小段事实。
+ * 五页共用它，保证「线索识别 / 解读 / 行动建议」都落在本人真实写过的、排过的事上，
+ * 而不是对任何人都成立的通用说法。只取事实、不下判断；空的字段就不写进去。
+ */
+export interface PersonalContext {
+  /** 用户给自己定的方向（计划目标），没有就空。 */
+  goal: string;
+  /** 最近本人写下的话（去归档、截断、最多 4 条）。 */
+  echoes: string[];
+  /** 最近排过 / 留白的节点事实（最多 5 条）。 */
+  planLines: string[];
+  /** 拼成给模型的一段输入；没有任何记录时返回空串。 */
+  text: string;
+  /** 界面上说明这一页用了哪些记录。 */
+  summary: string;
+}
+
+const STATUS_CN: Record<string, string> = {
+  planned: '已安排',
+  doing: '进行中',
+  rest: '想缓一缓',
+  later: '改天再来',
+  let_go: '已放下',
+};
+
+/** 从计划与回音里提取个人事实；不做评价、不打分、不推断性格。 */
+export function buildPersonalContext(plan: Plan | null, echoes: Echo[]): PersonalContext {
+  const goal = plan?.goal?.trim().slice(0, 60) ?? '';
+  const since = Date.now() - 30 * 24 * 60 * 60 * 1000;
+  const echoLines = echoes
+    .filter((echo) => !echo.archived && echo.createdAt >= since)
+    .slice(-4)
+    .map((echo) => echo.text.trim().slice(0, 46))
+    .filter(Boolean);
+
+  const today = new Date();
+  const start = isoDate(addDays(today, -29));
+  const end = isoDate(today);
+  const planLines = (plan?.items ?? [])
+    .filter((item) => !item.pocket && item.end_date >= start && item.start_date <= end)
+    .slice(-5)
+    .map((item) => {
+      const name = (item.arrangement || item.direction || '一件事').trim().slice(0, 30);
+      return `${item.start_date} ${name}（${STATUS_CN[item.status] ?? item.status}）`;
+    });
+
+  const parts: string[] = [];
+  if (goal) parts.push(`这个人给自己的方向：${goal}`);
+  if (echoLines.length) parts.push(`他最近写下的话：\n${echoLines.map((line) => `- ${line}`).join('\n')}`);
+  if (planLines.length) parts.push(`他最近排过的事：\n${planLines.map((line) => `- ${line}`).join('\n')}`);
+  const text = parts.join('\n\n');
+
+  const bits: string[] = [];
+  if (echoLines.length) bits.push(`${echoLines.length} 条回音`);
+  if (planLines.length) bits.push(`${planLines.length} 件安排`);
+  if (goal) bits.push('计划方向');
+  const summary = bits.length
+    ? `这一页参考了你自己的：${bits.join('、')}。`
+    : '你还没留下回音或安排，先用你选到的线索和写下的话；之后有记录了再来会更贴合。';
+
+  return { goal, echoes: echoLines, planLines, text, summary };
+}
+
+/** 把个人记录接进提示词；没有记录时给出明确指令，不编造。 */
+export function withPersonal(task: string, personal: PersonalContext): string {
+  return personal.text
+    ? `${personal.text}\n\n以上是这个人自己的记录，只作事实依据。${task}`
+    : `你还没有留下可核对的回音或安排。${task}`;
+}
 
 /**
  * 山谷手账的线索选项与本地兜底。

@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { llmConfigured } from '../agent/llm';
+import { hasRuntimeKey } from '../agent/runtimeModel';
 import {
   generateAnchorInsight,
   generateAnchorLine,
@@ -14,12 +14,14 @@ import {
   FOOTPRINT_LABEL,
   FOOTPRINT_PROMPT,
   clueScenes,
+  buildPersonalContext,
   clueWatchSignals,
   localAnchorInsight,
   localClueLine,
   localFootprint,
   localLongView,
   localUsageGuide,
+  type PersonalContext,
 } from '../data/journal';
 import type { Echo, JournalClueAnswers, JournalSource, JournalState, Plan, PlanLevel, PlanStatus } from '../types';
 import { isoDate } from '../utils/date';
@@ -124,7 +126,8 @@ export function JournalPanel({
 
   /**
    * 所有生成共用一个壳：忙时禁用、失败不弹错、结果由调用方落库。
-   * 10 秒竞速：直答偶尔慢，超过就先用本地，不让用户干等；来源如实记下来。
+   * 只走用户自己接的模型（不经过知乎直答）：没填 Key 就直接用本地。
+   * 10 秒竞速：模型偶尔慢，超过就先用本地，不让用户干等；来源如实记下来。
    */
   const run = useCallback(
     async (
@@ -136,7 +139,7 @@ export function JournalPanel({
       setBusy(true);
       try {
         let text: string | null = null;
-        if (modelOn && llmConfigured()) {
+        if (modelOn && hasRuntimeKey()) {
           text = await Promise.race([
             work(),
             new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 10000)),
@@ -163,11 +166,14 @@ export function JournalPanel({
     });
   };
 
+  /** 五页共用的个人事实底座：每次生成都从当前计划与回音重新取，保证贴的是本人记录。 */
+  const personal: PersonalContext = buildPersonalContext(plan, echoes);
+
   const buildClue = () => {
     const scenes = clueScenes(journal.clues);
     if (!scenes.length) return;
     return run(
-      () => generateClueLine(scenes),
+      () => generateClueLine(scenes, personal),
       () => localClueLine(journal.clues),
       (text, source) => onPatch({ clueText: text, sources: { ...journal.sources, clue: source } }),
     );
@@ -175,7 +181,12 @@ export function JournalPanel({
 
   const buildUsage = () =>
     run(
-      () => generateUsageGuide(journal.clueText ?? localClueLine(journal.clues), journal.anchor),
+      () =>
+        generateUsageGuide(
+          journal.clueText ?? localClueLine(journal.clues),
+          journal.anchor,
+          personal,
+        ),
       () => localUsageGuide(journal.clues),
       (text, source) => onPatch({ usageText: text, sources: { ...journal.sources, usage: source } }),
     );
@@ -184,7 +195,7 @@ export function JournalPanel({
     const facts = collectFacts(plan, echoes, footLevel);
     const longView = footLevel !== 'day';
     return run(
-      () => generateFootprint(footLevel, facts, longView),
+      () => generateFootprint(footLevel, facts, personal, longView),
       () => (longView ? localLongView(facts) : localFootprint(facts)),
       (text, source) =>
         onPatch({
@@ -198,7 +209,7 @@ export function JournalPanel({
     const value = anchorDraft.trim();
     if (!value) return;
     return run(
-      () => generateAnchorLine(value),
+      () => generateAnchorLine(value, personal),
       () => value,
       (text, source) =>
         onPatch({
@@ -216,7 +227,7 @@ export function JournalPanel({
     if (!value) return;
     return run(
       async () => {
-        const lines = await generateAnchorInsight(value);
+        const lines = await generateAnchorInsight(value, personal);
         return lines ? lines.join('\n') : null;
       },
       () => localAnchorInsight(value).join('\n'),
@@ -240,7 +251,7 @@ export function JournalPanel({
 
   const buildBoundary = () =>
     run(
-      () => generateBoundaryNote(boundaryContext || journal.clueText || ''),
+      () => generateBoundaryNote(boundaryContext || journal.clueText || '', personal),
       () => BOUNDARY_FALLBACK,
       (text, source) => onPatch({ boundaryText: text, sources: { ...journal.sources, boundary: source } }),
     );
@@ -271,6 +282,13 @@ export function JournalPanel({
   );
 
   const hasAnyPick = CLUE_GROUPS.some((group) => (journal.clues[group.key] ?? []).length > 0);
+
+  /** 每页都写明「这一页拿你的什么做分析」，让个性化可见、不黑箱。 */
+  const inputNote = (
+    <p className="journal-input-note">
+      {personal.summary}
+    </p>
+  );
 
   return (
     <section
@@ -308,6 +326,7 @@ export function JournalPanel({
           <p className="journal-page-note">
             四组日常情境，按第一反应选，每组最多两项。选完看一眼线索，再用一周看看准不准；不准就改。
           </p>
+          {inputNote}
           {CLUE_GROUPS.map((group, index) => (
             <section key={group.key} className="clue-group">
               <p className="clue-step">第 {index + 1} 组 · {group.title}</p>
@@ -367,8 +386,9 @@ export function JournalPanel({
       {page === 'usage' ? (
         <div className="journal-page">
           <p className="journal-page-note">
-            把线索和你想去的方向，拼成几件现在就能做的小事。每一条都可以试试，也可以不用。
+            把线索、你想去的方向和你写下的记录，拼成几件现在就能做的小事。每一条都可以试试，也可以不用。
           </p>
+          {inputNote}
           <div className="journal-actions">
             <button type="button" className="button primary" onClick={() => void buildUsage()} disabled={busy}>
               {busy ? '正在拼这一页……' : '拼一份我的用法'}
@@ -398,6 +418,7 @@ export function JournalPanel({
           <p className="journal-page-note">
             只看你自己排过、写过的东西。不记打卡、不排连续天数、不打分。这一周的完整回顾在山间小路里，这里不重复。
           </p>
+          {inputNote}
           <div className="journal-tabs" role="group" aria-label="按时间尺度查看">
             {(['day', 'month', 'year'] as const).map((level) => (
               <button
@@ -440,6 +461,7 @@ export function JournalPanel({
           <p className="journal-page-note">
             写一句你想走这条路的原因，不用写得漂亮。留着，低落的时候回来看看；改掉也可以。
           </p>
+          {inputNote}
           <label className="journal-field">
             <span>我为什么走这条路</span>
             <textarea
@@ -529,6 +551,7 @@ export function JournalPanel({
           <p className="journal-page-note">
             几件不必勉强的事。它们不是规定，只是提醒：方法只是工具，不定义一个人能不能考好。
           </p>
+          {inputNote}
           <div className="journal-boundary-static">
             <p>不必刻意制造亢奋的快乐，平静也能学得下去。</p>
             <p>不必频繁刷经验帖、比别人的进度，短期打鸡血常常换来更累。</p>

@@ -54,19 +54,22 @@ export function recentlyRateLimited(windowMs = 30000): boolean {
 
 export async function requestReply(
   messages: WireMessage[],
-  options: { preferZhida?: boolean } = {},
+  options: { preferZhida?: boolean; preferRuntime?: boolean } = {},
 ): Promise<string | null> {
   // 用途分流：
   // - 陪伴对话用用户填的 OpenAI 兼容接口 Key（只在内存）；
-  // - 「参考一点经验」「借一句别人的话」优先走知乎直答，保留知乎生态来源。
-  // 只有构建时启用了直答，preferZhida 才会强制走它；否则仍可用运行时 Key。
-  const preferZhida = options.preferZhida === true && configured;
-  if (!preferZhida && hasRuntimeKey()) {
-    const result = await callRuntimeModel(messages);
-    if (result.text) return result.text;
-    return null;
+  // - 「参考一点经验」「借一句别人的话」优先走知乎直答，保留知乎生态来源；
+  // - 山谷手账传 preferRuntime：只走用户自己接的模型，不走知乎直答，没填 Key 就退回本地。
+  const preferRuntime = options.preferRuntime === true;
+  const preferZhida = !preferRuntime && options.preferZhida === true && configured;
+  if (preferRuntime || !preferZhida) {
+    if (hasRuntimeKey()) {
+      const result = await callRuntimeModel(messages);
+      if (result.text) return result.text;
+    }
+    // 手账指定只走用户模型，失败就交给本地，不回退到直答。
+    if (preferRuntime || !configured) return null;
   }
-  if (!configured) return null;
 
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), 20000);

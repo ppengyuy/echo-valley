@@ -13464,6 +13464,22 @@ svg {
   margin-top: 2px;
 }
 
+/* 山谷手账：每页顶部写明「这一页参考了你的什么」，让个性化输入可见、不黑箱。 */
+.journal-input-note {
+  margin: -4px 0 14px;
+  padding: 8px 12px;
+  border-left: 2px solid var(--accent, #7aa88a);
+  border-radius: var(--ui-radius-sm, 10px);
+  background: var(--glass-bg, var(--accent-faint, rgba(255, 255, 255, 0.35)));
+  font-size: var(--ui-fs-l4, 12px);
+  line-height: 1.7;
+  color: var(--ink-soft, #6b7f72);
+}
+.journal-input-note span {
+  color: var(--ink, #2f4438);
+  font-weight: 600;
+}
+
 /* 可选优化：确认现场观感后再取消注释
 .app::after { opacity: .35; }                          // 更淡的底纹
 .panel { backdrop-filter: none; background: var(--panel-strong); } // 更低廉感的实底
