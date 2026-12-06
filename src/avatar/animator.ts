@@ -1,7 +1,7 @@
-import type { FoxRig } from './rig';
+import type { ClickZone, FoxRig } from './rig';
 
 /** 刘看山此刻处在哪种轻姿态里。由心情、输入状态与交互共同决定。 */
-export type VisualState = 'idle' | 'listening' | 'thinking' | 'comfort' | 'proud' | 'sleepy';
+export type VisualState = 'idle' | 'listening' | 'thinking' | 'comfort' | 'proud';
 
 interface Pose {
   /** 头部俯仰（负值抬头）。 */
@@ -37,29 +37,57 @@ const POSES: Record<VisualState, Pose> = {
   comfort: { headPitch: 0.07, headRoll: -0.05, bodyRoll: 0.05, bodyDrop: 0.02, earPerk: -0.18, tailLift: -0.02, tailAmp: 0.16, armDrop: 0.06, breath: 0.012, breathCycle: 6.2 },
   // 被认可：脑袋微抬、尾巴轻摇
   proud: { headPitch: -0.09, headRoll: 0.03, bodyRoll: -0.02, bodyDrop: -0.015, earPerk: 0.7, tailLift: 0.08, tailAmp: 0.24, armDrop: 0, breath: 0.016, breathCycle: 4.2 },
-  // 打盹：垂头、耳朵放松、几乎不动
-  sleepy: { headPitch: 0.22, headRoll: -0.14, bodyRoll: 0.06, bodyDrop: 0.05, earPerk: -0.6, tailLift: -0.04, tailAmp: 0.02, armDrop: 0.04, breath: 0.022, breathCycle: 7.4 },
 };
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 /** 与帧率无关的平滑：rate 越大跟得越快。 */
 const damp = (a: number, b: number, rate: number, dt: number) =>
   lerp(a, b, 1 - Math.exp(-rate * dt));
+const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
+
+/** 一次性小动作的剩余时间（秒）。 */
+interface OneShots {
+  blink: number;
+  nod: number;
+  wave: number;
+  wag: number;
+  /** 点鼻子：鼻子弹性压缩 + 歪头。 */
+  boop: number;
+  /** 摸头：耳朵抖 + 眯眼。 */
+  pat: number;
+  /** 拉耳朵：耳朵拉长再弹回。 */
+  earPull: number;
+  /** 摸尾巴：尾巴快速摇 + 身体轻扭。 */
+  tailTouch: number;
+  /** 无聊自玩：追尾巴 / 打哈欠，间隔随机触发。 */
+  selfPlay: number;
+  selfPlayKind: 'chase' | 'yawn';
+}
 
 export class FoxAnimator {
   private cur = { ...POSES.idle };
   private target: Pose = { ...POSES.idle };
   private state: VisualState = 'idle';
   private talking = false;
-  private blinkLeft = 0;
   private nextBlink = 2 + Math.random() * 3;
-  private nodLeft = 0;
-  private waveLeft = 0;
-  private wagLeft = 0;
   private pointer = { x: 0, y: 0 };
   private pointerOn = false;
-  /** 1 = 正常幅度，0 = 几乎静止（深夜 / 减少动态效果时）。 */
+  /** 1 = 正常幅度，0 = 几乎静止（减少动态效果时）。 */
   private scale = 1;
+  /** 专注模式：动作压到很小，只留呼吸与偶尔眨眼，不打扰学习。 */
+  private focus = false;
+  /** 连续点击计数：到第 5 次触发彩蛋。 */
+  private clickCombo = 0;
+  private comboTimer = 0;
+  /** 距上次交互的秒数，用于触发无聊自玩。 */
+  private idleSeconds = 0;
+  private nextSelfPlay = 12 + Math.random() * 10;
+
+  private one: OneShots = {
+    blink: 0, nod: 0, wave: 0, wag: 0,
+    boop: 0, pat: 0, earPull: 0, tailTouch: 0,
+    selfPlay: 0, selfPlayKind: 'chase',
+  };
   private mouth = 0;
 
   constructor(private rig: FoxRig) {
@@ -80,27 +108,79 @@ export class FoxAnimator {
     this.talking = on;
   }
 
+  setFocus(on: boolean): void {
+    this.focus = on;
+  }
+
   /** 点一下：眨眼 + 歪头 + 轻挥前爪。 */
   greet(): void {
-    this.blinkLeft = 0.34;
-    this.waveLeft = 1.5;
-    this.nodLeft = 0.9;
+    this.one.blink = 0.34;
+    this.one.wave = 1.5;
+    this.one.nod = 0.9;
+    this.touch();
   }
 
   blink(): void {
-    this.blinkLeft = 0.28;
+    this.one.blink = 0.28;
+    this.touch();
   }
 
   nod(): void {
-    this.nodLeft = 1.0;
+    this.one.nod = 1.0;
+    this.touch();
   }
 
   wave(): void {
-    this.waveLeft = 1.3;
+    this.one.wave = 1.3;
+    this.touch();
   }
 
   wag(): void {
-    this.wagLeft = 1.4;
+    this.one.wag = 1.4;
+    this.touch();
+  }
+
+  /** 点身体任意位置：按部位给反馈，第 5 次触发彩蛋。返回是否触发了彩蛋。 */
+  interact(zone: ClickZone): boolean {
+    this.touch();
+    this.clickCombo += 1;
+    this.comboTimer = 1.6;
+    if (this.clickCombo >= 5) {
+      this.clickCombo = 0;
+      this.one.selfPlay = 1.6;
+      this.one.selfPlayKind = 'chase';
+      this.one.wave = 1.3;
+      return true;
+    }
+    switch (zone) {
+      case 'nose':
+        this.one.boop = 0.7;
+        this.one.nod = 0.7;
+        break;
+      case 'eye':
+        this.one.blink = 0.32;
+        break;
+      case 'ear':
+        this.one.earPull = 0.85;
+        break;
+      case 'tail':
+        this.one.tailTouch = 1.2;
+        break;
+      case 'head':
+        this.one.pat = 0.9;
+        this.one.blink = 0.4;
+        break;
+      default:
+        this.one.nod = 0.55;
+        this.one.wave = 0.7;
+    }
+    return false;
+  }
+
+  /** 记录一次用户交互，重置无聊计时。 */
+  private touch(): void {
+    this.idleSeconds = 0;
+    this.nextSelfPlay = 12 + Math.random() * 10;
   }
 
   setPointer(x: number, y: number, on: boolean): void {
@@ -116,7 +196,8 @@ export class FoxAnimator {
   update(dt: number, time: number): void {
     const rig = this.rig;
     const step = Math.min(dt, 0.05);
-    const s = this.scale;
+    // 专注模式把幅度压到 0.35，但保留呼吸——完全静止反而像卡住。
+    const s = this.scale * (this.focus ? 0.35 : 1);
 
     // 姿态本身用平滑过渡，切换像 Cross Fade，不会硬跳
     for (const key of Object.keys(this.target) as (keyof Pose)[]) {
@@ -124,46 +205,99 @@ export class FoxAnimator {
     }
     const p = this.cur;
 
-    // 眨眼：先快闭，再慢一点睁开；偶尔连眨两下
+    // 交互计时
+    if (this.comboTimer > 0) {
+      this.comboTimer -= step;
+      if (this.comboTimer <= 0) this.clickCombo = 0;
+    }
+    this.idleSeconds += step;
+    if (this.idleSeconds > this.nextSelfPlay && this.one.selfPlay <= 0 && !this.focus) {
+      this.one.selfPlay = 1.8;
+      this.one.selfPlayKind = Math.random() < 0.5 ? 'chase' : 'yawn';
+      this.nextSelfPlay = 14 + Math.random() * 12;
+    }
+
+    // 眨眼：先快闭，再慢一点睁开
     this.nextBlink -= step;
     if (this.nextBlink <= 0) {
-      this.blinkLeft = 0.26;
-      this.nextBlink = 2.6 + Math.random() * 4.4;
+      this.one.blink = 0.26;
+      this.nextBlink = (this.focus ? 4 : 2.6) + Math.random() * 4.4;
     }
     let blinkClose = 0;
-    if (this.blinkLeft > 0) {
-      this.blinkLeft -= step;
-      const t = 1 - this.blinkLeft / 0.26;
+    if (this.one.blink > 0) {
+      this.one.blink -= step;
+      const t = 1 - this.one.blink / 0.34;
       blinkClose = t < 0.45 ? t / 0.45 : Math.max(0, 1 - (t - 0.45) / 0.55);
     }
-    const sleepClose = this.state === 'sleepy' ? 1 : 0;
-    const eyeOpen = Math.max(0.06, 1 - Math.max(blinkClose, sleepClose) * 0.95);
+    // 摸头 / 打哈欠：眼睛眯成一条缝
+    let squint = 0;
+    if (this.one.pat > 0) {
+      this.one.pat -= step;
+      squint = Math.sin(Math.PI * clamp(1 - this.one.pat / 0.9, 0, 1)) * 0.55;
+    }
+    if (this.one.selfPlay > 0 && this.one.selfPlayKind === 'yawn') {
+      const t = 1 - this.one.selfPlay / 1.8;
+      squint = Math.max(squint, Math.sin(Math.PI * clamp(t, 0, 1)) * 0.7);
+    }
+
+    const eyeOpen = Math.max(0.06, 1 - Math.max(blinkClose, squint) * 0.95);
 
     // 点头：一次 0.9s 的余弦
     let nodX = 0;
-    if (this.nodLeft > 0) {
-      this.nodLeft -= step;
-      const t = 1 - this.nodLeft / 1.0;
-      nodX = Math.sin(Math.PI * Math.min(1, t)) * 0.22;
+    if (this.one.nod > 0) {
+      this.one.nod -= step;
+      const t = 1 - this.one.nod / 1.0;
+      nodX = Math.sin(Math.PI * clamp(t, 0, 1)) * 0.22;
     }
 
     // 挥手：抬起来、左右摆三次、放下
     let waveZ = 0;
-    if (this.waveLeft > 0) {
-      this.waveLeft -= step;
-      const t = 1 - this.waveLeft / 1.5;
+    if (this.one.wave > 0) {
+      this.one.wave -= step;
+      const t = 1 - this.one.wave / 1.5;
       const raise = t < 0.25 ? t / 0.25 : t > 0.78 ? (1 - t) / 0.22 : 1;
       waveZ = -raise * (1.05 + Math.sin(t * Math.PI * 6) * 0.22);
     }
 
     // 摇尾巴：在基准幅度上叠加一阵
     let wagBoost = 0;
-    if (this.wagLeft > 0) {
-      this.wagLeft -= step;
-      wagBoost = Math.sin(Math.PI * (1 - this.wagLeft / 1.4)) * 0.5;
+    if (this.one.wag > 0) {
+      this.one.wag -= step;
+      wagBoost = Math.sin(Math.PI * (1 - this.one.wag / 1.4)) * 0.5;
+    }
+    if (this.one.tailTouch > 0) {
+      this.one.tailTouch -= step;
+      wagBoost = Math.max(wagBoost, Math.sin(Math.PI * (1 - this.one.tailTouch / 1.2)) * 0.9);
     }
 
-    // 说话：嘴部三档近似开合，按文字节奏切换
+    // 点鼻子：鼻子弹性压缩（ squash & stretch）
+    let noseSquash = 0;
+    if (this.one.boop > 0) {
+      this.one.boop -= step;
+      const t = 1 - this.one.boop / 0.7;
+      noseSquash = Math.sin(Math.PI * clamp(t, 0, 1)) * 0.28;
+    }
+
+    // 拉耳朵：先拉长再弹回
+    let earStretch = 0;
+    if (this.one.earPull > 0) {
+      this.one.earPull -= step;
+      const t = 1 - this.one.earPull / 0.85;
+      earStretch = Math.sin(Math.PI * clamp(t, 0, 1)) * 0.32;
+    }
+
+    // 无聊自玩 / 彩蛋：追尾巴 = 身体左右扭 + 尾巴快摇
+    let selfTwist = 0;
+    if (this.one.selfPlay > 0) {
+      this.one.selfPlay -= step;
+      const t = 1 - this.one.selfPlay / 1.8;
+      if (this.one.selfPlayKind === 'chase') {
+        selfTwist = Math.sin(t * Math.PI * 4) * 0.12 * (1 - t);
+        wagBoost = Math.max(wagBoost, 0.6 * (1 - t));
+      }
+    }
+
+    // 说话：嘴部三档近似开合
     const talkTarget = this.talking
       ? 0.45 + 0.4 * Math.abs(Math.sin(time * 7.1) * Math.sin(time * 2.3))
       : 0;
@@ -173,15 +307,14 @@ export class FoxAnimator {
     const breath = Math.sin((time / p.breathCycle) * Math.PI * 2) * p.breath * s;
     rig.body.position.y = p.bodyDrop * s + breath;
     rig.body.scale.set(1 + breath * 0.35, 1 + breath, 1 + breath * 0.35);
-    rig.body.rotation.z = p.bodyRoll * s;
-    // 点头带着整个身子轻轻一沉，比只转五官更像活物
+    rig.body.rotation.z = p.bodyRoll * s + selfTwist;
     rig.body.rotation.x = (nodX * 0.6 + p.headPitch * 0.35) * s;
 
-    // 五官：轻微歪头 + 注视
+    // 五官：轻微歪头 + 注视（点鼻子时多加一点歪）
     const lookY = this.pointerOn ? clamp(this.pointer.x, -1, 1) * 0.3 * s : 0;
     const lookX = this.pointerOn ? clamp(this.pointer.y, -1, 1) * 0.12 * s : 0;
     rig.face.rotation.x = (p.headPitch + nodX * 0.6) * s + lookX;
-    rig.face.rotation.z = p.headRoll * s;
+    rig.face.rotation.z = p.headRoll * s + selfTwist * 0.5 + noseSquash * 0.3;
     rig.face.rotation.y = lookY;
     rig.face.position.x = lookY * 0.12;
 
@@ -190,17 +323,23 @@ export class FoxAnimator {
     rig.eyeL.scale.y = eyeScaleY;
     rig.eyeR.scale.y = eyeScaleY;
 
-    // 耳朵：竖起 = 向内收、抬高（根部基准角度与模型一致）
+    // 鼻子：点一下压扁回弹
+    rig.nose.scale.set(1 + noseSquash * 0.5, 1 - noseSquash, 1 + noseSquash * 0.5);
+
+    // 耳朵：竖起 + 拉长
     const perk = p.earPerk * s;
-    rig.earL.rotation.z = -0.02 - perk * 0.12;
-    rig.earR.rotation.z = 0.02 + perk * 0.12;
-    rig.earL.rotation.x = -perk * 0.2;
-    rig.earR.rotation.x = -perk * 0.2;
+    const stretch = earStretch * s;
+    rig.earL.rotation.z = -0.045 - perk * 0.12 + stretch * 0.18;
+    rig.earR.rotation.z = 0.045 + perk * 0.12 - stretch * 0.18;
+    rig.earL.rotation.x = -0.12 - perk * 0.2;
+    rig.earR.rotation.x = -0.12 - perk * 0.2;
+    rig.earL.scale.set(1 - stretch * 0.2, 1 + stretch, 1);
+    rig.earR.scale.set(1 - stretch * 0.2, 1 + stretch, 1);
 
     // 胳膊：垂着，挥手时抬起来
     const armBase = p.armDrop * s;
-    rig.armL.rotation.z = -0.06 + armBase;
-    rig.armR.rotation.z = 0.06 - armBase - waveZ * (0.9 * s + 0.1);
+    rig.armL.rotation.z = -0.05 + armBase;
+    rig.armR.rotation.z = 0.05 - armBase - waveZ * (0.9 * s + 0.1);
     rig.armL.rotation.x = -armBase * 0.6;
     rig.armR.rotation.x = -waveZ * 0.4;
 
@@ -215,8 +354,4 @@ export class FoxAnimator {
     rig.mouth.scale.y = 0.6 + openness * 2.6;
     rig.mouth.scale.x = 1.5 + openness * 0.3;
   }
-}
-
-function clamp(v: number, lo: number, hi: number): number {
-  return v < lo ? lo : v > hi ? hi : v;
 }

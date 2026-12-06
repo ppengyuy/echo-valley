@@ -319,7 +319,7 @@ export function ValleyPanel({
             nodKey={ripple?.key}
             wagKey={(ripple?.key ?? 0) + dragWagKey}
             tracking={tracking}
-            dozing={idle}
+            focus={quietMode === 'sit'}
             interactive
             talking={typing}
             mood={foxMood}

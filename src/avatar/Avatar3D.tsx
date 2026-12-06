@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
-import { buildFox, disposeRig, type FoxRig } from './rig';
+import { buildFox, disposeRig, type FoxRig, type ClickZone } from './rig';
 import { FoxAnimator, type VisualState } from './animator';
+import { applyOutfit, disposeOutfit, nextOutfitIndex, currentOutfit } from './outfit';
 
 export interface Avatar3DProps {
   state: VisualState;
@@ -13,26 +14,37 @@ export interface Avatar3DProps {
   wagKey?: number;
   /** 鼠标在页面上移动时，头轻轻跟着偏。 */
   tracking?: boolean;
-  /** 页面安静很久：垂头打盹。 */
-  dozing?: boolean;
   /** 生成计划中：轻微起伏。 */
   walking?: boolean;
+  /** 专注模式：动作压到很小，不打扰学习。 */
+  focus?: boolean;
   /** 渲染不出来时（无 WebGL、上下文丢失）交给调用方降级。 */
   onFail?: () => void;
   /** 换一个数：眨眼 + 歪头 + 轻挥前爪。 */
   greetKey?: number;
+  /** 换一个数：切下一套装扮。 */
+  outfitKey?: number;
+  /** 点到部位 / 换装时回调，交给上层显示气泡。 */
+  onInteract?: (zone: ClickZone, label: string, combo: boolean) => void;
 }
 
 /** 主展示位的 3D 刘看山：透明画布 + 柔和光照，动作由状态机驱动。 */
-export function Avatar3D({ state, talking, nodKey, wagKey, tracking, dozing, walking, onFail, greetKey }: Avatar3DProps) {
+export function Avatar3D({
+  state, talking, nodKey, wagKey, tracking, walking, focus,
+  onFail, greetKey, outfitKey, onInteract,
+}: Avatar3DProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const animatorRef = useRef<FoxAnimator | null>(null);
+  const rigRef = useRef<FoxRig | null>(null);
+  const outfitGroupRef = useRef<THREE.Group | null>(null);
   const failRef = useRef(onFail);
   failRef.current = onFail;
 
   // 每帧要读的最新状态，都放在 ref 里，避免重建场景
-  const live = useRef({ state, talking, dozing, walking, tracking });
-  live.current = { state, talking, dozing, walking, tracking };
+  const live = useRef({ state, talking, walking, tracking, focus });
+  live.current = { state, talking, walking, tracking, focus };
+  const interactRef = useRef(onInteract);
+  interactRef.current = onInteract;
 
   useEffect(() => {
     const host = hostRef.current;
@@ -40,7 +52,7 @@ export function Avatar3D({ state, talking, nodKey, wagKey, tracking, dozing, wal
 
     let renderer: THREE.WebGLRenderer;
     try {
-      renderer = new THREE.WebGLRenderer({ alpha: true, antialias: false, powerPreference: 'low-power' });
+      renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' });
     } catch (err) {
       if (import.meta.env.DEV) console.warn('[kanshan] WebGL 初始化失败，降级 2D', err);
       failRef.current?.();
@@ -56,6 +68,7 @@ export function Avatar3D({ state, talking, nodKey, wagKey, tracking, dozing, wal
       failRef.current?.();
       return;
     }
+    rigRef.current = rig;
 
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setClearAlpha(0);
@@ -67,16 +80,16 @@ export function Avatar3D({ state, talking, nodKey, wagKey, tracking, dozing, wal
     host.appendChild(canvas);
 
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(22, 1, 0.1, 40);
-    camera.position.set(0, -0.06, 7.4);
+    const camera = new THREE.PerspectiveCamera(24, 1, 0.1, 40);
+    camera.position.set(0, -0.06, 7.1);
     camera.lookAt(0, -0.06, 0);
 
     // 柔和环境光 + 一盏方向光，不做实时阴影，低配机器也带得动
-    scene.add(new THREE.HemisphereLight(0xffffff, 0xd8ddd4, 1.35));
-    const key = new THREE.DirectionalLight(0xfff8ee, 1.15);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0xd8ddd4, 1.4));
+    const key = new THREE.DirectionalLight(0xfff8ee, 1.2);
     key.position.set(1.6, 2.6, 3.2);
     scene.add(key);
-    const fill = new THREE.DirectionalLight(0xdfe9f2, 0.45);
+    const fill = new THREE.DirectionalLight(0xdfe9f2, 0.5);
     fill.position.set(-2, 1.2, 1.4);
     scene.add(fill);
 
@@ -100,14 +113,11 @@ export function Avatar3D({ state, talking, nodKey, wagKey, tracking, dozing, wal
     animatorRef.current = animator;
     animator.setState(state);
     animator.setTalking(talking);
-    if (dozing) animator.setState('sleepy');
 
     const reduceQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
     const applyScale = () => {
-      const hour = new Date().getHours();
-      const night = hour >= 23 || hour < 6;
-      const base = reduceQuery.matches ? 0.3 : 1;
-      animator.setMotionScale(night ? base * 0.45 : base);
+      // 只认系统的「减少动态效果」；不再按深夜自动压低——那条已删。
+      animator.setMotionScale(reduceQuery.matches ? 0.3 : 1);
     };
     applyScale();
     reduceQuery.addEventListener?.('change', applyScale);
@@ -118,7 +128,6 @@ export function Avatar3D({ state, talking, nodKey, wagKey, tracking, dozing, wal
       const h = host.clientHeight || 166;
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
-      // 竖屏时稍微退后一点，避免耳朵被裁
       camera.position.z = w / h < 0.72 ? 7.1 : 6.6;
       camera.updateProjectionMatrix();
     };
@@ -138,9 +147,28 @@ export function Avatar3D({ state, talking, nodKey, wagKey, tracking, dozing, wal
     };
     window.addEventListener('pointermove', onPointer, { passive: true });
 
-    // 不可见时停帧，省电。
-    // 「页面被切到后台」和「画布滚出视口」是两件事，分开记，
-    // 否则切一次标签页就会把「滚出去了」覆盖成可见，离屏还在空转渲染。
+    /* ---------- 点击部位检测（射线）：点到哪里给对应反馈 + 换装 ---------- */
+    const raycaster = new THREE.Raycaster();
+    const pointerNdc = new THREE.Vector2();
+    const onClick = (e: MouseEvent) => {
+      const rect = canvas.getBoundingClientRect();
+      pointerNdc.set(
+        ((e.clientX - rect.left) / rect.width) * 2 - 1,
+        -((e.clientY - rect.top) / rect.height) * 2 + 1,
+      );
+      raycaster.setFromCamera(pointerNdc, camera);
+      const hits = raycaster.intersectObjects(rig.clickTargets, false);
+      const zone: ClickZone = hits.length ? (hits[0].object.userData.zone as ClickZone) : 'body';
+      const combo = animator.interact(zone);
+      // 点身体任意位置都换装
+      const idx = nextOutfitIndex();
+      if (outfitGroupRef.current) disposeOutfit(outfitGroupRef.current);
+      outfitGroupRef.current = applyOutfit(rig, idx);
+      interactRef.current?.(zone, currentOutfit().label, combo);
+    };
+    canvas.addEventListener('click', onClick);
+
+    // 不可见时停帧，省电
     let pageVisible = document.visibilityState === 'visible';
     let onScreen = true;
     const onVisibility = () => {
@@ -169,10 +197,9 @@ export function Avatar3D({ state, talking, nodKey, wagKey, tracking, dozing, wal
       clock += dt;
 
       const s = live.current;
-      const nextState: VisualState = s.dozing || s.state === 'sleepy' ? 'sleepy' : s.state;
-      animator.setState(nextState);
+      animator.setState(s.state);
       animator.setTalking(s.talking);
-      // 生成计划时轻轻起伏，替代转圈
+      animator.setFocus(!!s.focus);
       rig.root.position.y = s.walking ? Math.sin(clock * 3.4) * 0.035 : 0;
       animator.update(dt, clock);
       renderer.render(scene, camera);
@@ -182,19 +209,23 @@ export function Avatar3D({ state, talking, nodKey, wagKey, tracking, dozing, wal
     return () => {
       cancelAnimationFrame(raf);
       window.removeEventListener('pointermove', onPointer);
+      canvas.removeEventListener('click', onClick);
       document.removeEventListener('visibilitychange', onVisibility);
       canvas.removeEventListener('webglcontextlost', onLost as EventListener);
       reduceQuery.removeEventListener?.('change', applyScale);
       ro.disconnect();
       io.disconnect();
       animatorRef.current = null;
+      if (outfitGroupRef.current) {
+        disposeOutfit(outfitGroupRef.current);
+        outfitGroupRef.current = null;
+      }
       disposeRig(rig);
+      rigRef.current = null;
       shadowTex.dispose();
       (shadow.material as THREE.Material).dispose();
       shadow.geometry.dispose();
       renderer.dispose();
-      // 只 dispose 不释放上下文的话，来回切面板会把浏览器的 WebGL 上下文用光，
-      // 后面再进来就只剩降级图。
       renderer.forceContextLoss();
       canvas.remove();
     };
@@ -207,6 +238,10 @@ export function Avatar3D({ state, talking, nodKey, wagKey, tracking, dozing, wal
     if (!a) return;
     a.setState(state);
   }, [state]);
+
+  useEffect(() => {
+    a11ySetFocus(animatorRef.current, focus);
+  }, [focus]);
 
   useEffect(() => {
     if (!nodKey) return;
@@ -223,9 +258,23 @@ export function Avatar3D({ state, talking, nodKey, wagKey, tracking, dozing, wal
     animatorRef.current?.greet();
   }, [greetKey]);
 
+  // 外部（如 2D 降级按钮）触发换装
+  useEffect(() => {
+    if (!outfitKey) return;
+    const rig = rigRef.current;
+    if (!rig) return;
+    const idx = nextOutfitIndex();
+    if (outfitGroupRef.current) disposeOutfit(outfitGroupRef.current);
+    outfitGroupRef.current = applyOutfit(rig, idx);
+  }, [outfitKey]);
+
   useEffect(() => () => animatorRef.current?.setTalking(false), []);
 
   return <div ref={hostRef} className="kanshan-canvas" aria-hidden="true" />;
+}
+
+function a11ySetFocus(a: FoxAnimator | null, on: boolean | undefined): void {
+  a?.setFocus(!!on);
 }
 
 /** 用一张径向渐变当接触阴影，省掉 shadowMap。 */
