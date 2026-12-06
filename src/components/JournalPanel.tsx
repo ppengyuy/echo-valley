@@ -1,0 +1,444 @@
+import { useCallback, useState } from 'react';
+import { llmConfigured } from '../agent/llm';
+import {
+  generateAnchorLine,
+  generateBoundaryNote,
+  generateClueLine,
+  generateFootprint,
+  generateUsageGuide,
+} from '../agent/journal';
+import {
+  BOUNDARY_FALLBACK,
+  CLUE_GROUPS,
+  FOOTPRINT_LABEL,
+  FOOTPRINT_PROMPT,
+  clueLabels,
+  localClueLine,
+  localFootprint,
+  localUsageGuide,
+} from '../data/journal';
+import type { Echo, JournalClueAnswers, JournalState, Plan, PlanLevel, PlanStatus } from '../types';
+import { isoDate } from '../utils/date';
+import { addDays } from '../utils/date';
+import { Fox } from './Fox';
+
+type Page = 'home' | 'clues' | 'usage' | 'footprint' | 'anchor' | 'boundary';
+
+interface JournalPanelProps {
+  journal: JournalState;
+  plan: Plan | null;
+  echoes: Echo[];
+  modelOn: boolean;
+  onPatch: (patch: Partial<JournalState>) => void;
+  onClear: () => void;
+  onBack: () => void;
+  onOpenSafety: () => void;
+  className?: string;
+  active?: boolean;
+}
+
+const PAGES: Array<{ id: Exclude<Page, 'home'>; name: string; desc: string; mark: string }> = [
+  { id: 'clues', name: '我怎么学', desc: '选几组线索，看看自己更习惯什么方式', mark: '01' },
+  { id: 'usage', name: '我的用法', desc: '把线索拼成一份给自己的用法', mark: '02' },
+  { id: 'footprint', name: '走过的脚印', desc: '按天、周、月、年看看自己做到了什么', mark: '03' },
+  { id: 'anchor', name: '为什么出发', desc: '写下一句原因，低落时回来看看', mark: '04' },
+  { id: 'boundary', name: '使用说明', desc: '几件不必勉强自己和别人的事', mark: '05' },
+];
+
+const STATUS_LABEL: Record<PlanStatus, string> = {
+  planned: '已安排',
+  doing: '进行中',
+  rest: '想缓一缓',
+  later: '改天再来',
+  let_go: '已放下',
+};
+
+/** 按尺度筛出真实排过的节点与本人回音，只做事实收集，不做评价。 */
+function collectFacts(plan: Plan | null, echoes: Echo[], level: PlanLevel): string[] {
+  const facts: string[] = [];
+  if (plan) {
+    const today = new Date();
+    const start = isoDate(level === 'day' ? today : level === 'week' ? addDays(today, -6) : level === 'month' ? addDays(today, -29) : addDays(today, -364));
+    const end = isoDate(today);
+    const items = plan.items.filter((item) => {
+      if (item.pocket) return false;
+      if (level === 'day') return item.start_date <= end && item.end_date >= start;
+      return item.end_date >= start && item.start_date <= end;
+    });
+    items.slice(0, 12).forEach((item) => {
+      const name = item.arrangement || item.direction || '一件事';
+      facts.push(`${item.start_date} ${name}（${STATUS_LABEL[item.status] ?? item.status}）`);
+    });
+  }
+  const span = level === 'day' ? 1 : level === 'week' ? 7 : level === 'month' ? 30 : 365;
+  const since = Date.now() - span * 24 * 60 * 60 * 1000;
+  echoes
+    .filter((echo) => !echo.archived && echo.createdAt >= since)
+    .slice(0, 8)
+    .forEach((echo) => facts.push(`写下的话：${echo.text.slice(0, 40)}`));
+  return facts;
+}
+
+export function JournalPanel({
+  journal,
+  plan,
+  echoes,
+  modelOn,
+  onPatch,
+  onClear,
+  onBack,
+  onOpenSafety,
+  className = '',
+  active = false,
+}: JournalPanelProps) {
+  const [page, setPage] = useState<Page>('home');
+  const [busy, setBusy] = useState(false);
+  const [footLevel, setFootLevel] = useState<PlanLevel>('week');
+  const [anchorDraft, setAnchorDraft] = useState(journal.anchor ?? '');
+  const [boundaryContext, setBoundaryContext] = useState('');
+
+  const go = useCallback((next: Page) => {
+    setPage(next);
+    if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  /** 所有生成共用一个壳：忙时禁用、失败不弹错、结果由调用方落库，模型没接就用本地。 */
+  const run = useCallback(
+    async (
+      work: () => Promise<string | null>,
+      local: () => string,
+      apply: (text: string) => void,
+    ) => {
+      if (busy) return;
+      setBusy(true);
+      try {
+        let text: string | null = null;
+        if (modelOn && llmConfigured()) {
+          // 手账是随手翻的页面：模型超过 7 秒还没接住，就先用本地版本，
+          // 不让用户对着「正在拼」干等。请求本身会在后台自行超时，不弹错。
+          text = await Promise.race([
+            work(),
+            new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 7000)),
+          ]);
+        }
+        apply(text ?? local());
+      } catch {
+        apply(local());
+      } finally {
+        setBusy(false);
+      }
+    },
+    [busy, modelOn],
+  );
+
+  const chooseClue = (key: keyof JournalClueAnswers, id: string) => {
+    const next = { ...journal.clues, [key]: journal.clues[key] === id ? undefined : id };
+    onPatch({ clues: next, clueText: null, usageText: null });
+  };
+
+  const buildClue = () =>
+    run(
+      () => generateClueLine(journal.clues, clueLabels(journal.clues)),
+      () => localClueLine(journal.clues),
+      (text) => onPatch({ clueText: text }),
+    );
+
+  const buildUsage = () =>
+    run(
+      () => generateUsageGuide(journal.clueText ?? localClueLine(journal.clues), journal.anchor),
+      () => localUsageGuide(journal.clues),
+      (text) => onPatch({ usageText: text }),
+    );
+
+  const buildFootprint = () => {
+    const facts = collectFacts(plan, echoes, footLevel);
+    return run(
+      () => generateFootprint(footLevel, facts),
+      () => localFootprint(facts),
+      (text) => onPatch({ footprint: { ...journal.footprint, [footLevel]: text } }),
+    );
+  };
+
+  const buildAnchor = () => {
+    const value = anchorDraft.trim();
+    if (!value) return;
+    return run(
+      () => generateAnchorLine(value),
+      () => value,
+      (text) => onPatch({ anchor: value, anchorText: text === value ? null : text, usageText: null }),
+    );
+  };
+
+  const buildBoundary = () =>
+    run(
+      () => generateBoundaryNote(boundaryContext || journal.clueText || ''),
+      () => BOUNDARY_FALLBACK,
+      (text) => onPatch({ boundaryText: text }),
+    );
+
+  const head = (
+    <div className="panel-head journal-head">
+      <div>
+        <p className="eyebrow">
+          <span className="eyebrow-line" aria-hidden="true" />
+          山谷手账
+        </p>
+        <h2 id="journal-title">{page === 'home' ? '写给自己的几页' : PAGES.find((p) => p.id === page)?.name}</h2>
+      </div>
+      <div className="journal-head-right">
+        {page === 'home' ? null : (
+          <button type="button" className="text-button small" onClick={() => go('home')}>
+            ← 回到手账
+          </button>
+        )}
+        <Fox className="journal-fox" />
+        {onBack ? (
+          <button type="button" className="text-button small" onClick={onBack}>
+            回到山谷
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
+
+  return (
+    <section
+      className={`panel journal-panel ${className} ${active ? 'mobile-active' : ''}`}
+      aria-labelledby="journal-title"
+    >
+      {head}
+
+      {page === 'home' ? (
+        <>
+          <p className="journal-intro">
+            备考的人各有各的节奏。这里先放通用的规律，再由你自己选线索、拼出适合的版本。
+            所有线索都是参考，不是测评，也不定义你能不能考好。
+          </p>
+          <div className="journal-grid">
+            {PAGES.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className="journal-card"
+                onClick={() => go(item.id)}
+              >
+                <span className="journal-card-mark" aria-hidden="true">{item.mark}</span>
+                <h3>{item.name}</h3>
+                <p>{item.desc}</p>
+                <span className="journal-card-go">翻开这一页 →</span>
+              </button>
+            ))}
+          </div>
+          <p className="journal-foot">
+            {modelOn
+              ? '这一页由刘看山整理，模型没接上时也能用本地版本走完。'
+              : '现在是本地版本，接上模型后这些页面会多一句更贴合你的说法。'}
+          </p>
+        </>
+      ) : null}
+
+      {page === 'clues' ? (
+        <div className="journal-page">
+          <p className="journal-page-note">
+            四组日常情境，按第一反应选就好。选完看一眼线索，再用一周看看准不准；不准就改。
+          </p>
+          {CLUE_GROUPS.map((group, index) => (
+            <section key={group.key} className="clue-group">
+              <p className="clue-step">第 {index + 1} 组 · {group.title}</p>
+              <h3>{group.question}</h3>
+              <div className="clue-options">
+                {group.options.map((option) => (
+                  <button
+                    key={option.id}
+                    type="button"
+                    className={`clue-option ${journal.clues[group.key] === option.id ? 'is-on' : ''}`}
+                    aria-pressed={journal.clues[group.key] === option.id}
+                    onClick={() => chooseClue(group.key, option.id)}
+                  >
+                    <span className="clue-option-label">{option.label}</span>
+                    <span className="clue-option-hint">{option.hint}</span>
+                  </button>
+                ))}
+              </div>
+            </section>
+          ))}
+          <div className="journal-actions">
+            <button type="button" className="button primary" onClick={() => void buildClue()} disabled={busy}>
+              {busy ? '正在拼这一句……' : '看看线索'}
+            </button>
+          </div>
+          {journal.clueText ? (
+            <div className="journal-result">
+              <p className="journal-result-label">给你的参考线索</p>
+              <p>{journal.clueText}</p>
+              <p className="journal-result-hint">这是线索，不是定论。用一周看看，不合适随时回来改。</p>
+              <button type="button" className="text-button small" onClick={() => go('usage')}>
+                用这组线索拼一份自己的用法 →
+              </button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {page === 'usage' ? (
+        <div className="journal-page">
+          <p className="journal-page-note">
+            把线索和你想去的方向，拼成几件现在就能做的小事。每一条都可以试试，也可以不用。
+          </p>
+          <div className="journal-actions">
+            <button type="button" className="button primary" onClick={() => void buildUsage()} disabled={busy}>
+              {busy ? '正在拼这一页……' : '拼一份我的用法'}
+            </button>
+          </div>
+          {journal.usageText ? (
+            <div className="journal-result">
+              <p className="journal-result-label">给你的用法</p>
+              {journal.usageText.split('\n').map((line, i) => (
+                <p className="journal-usage-line" key={`${i}-${line}`}>{line}</p>
+              ))}
+              <p className="journal-result-hint">都是可以试试的小动作，不打分、不打卡，也不要求你全做。</p>
+              <button type="button" className="text-button small" onClick={() => go('clues')}>
+                改一改线索 →
+              </button>
+            </div>
+          ) : (
+            <p className="journal-empty">还没拼过。先选几组线索，或直接点上面这一下用通用版本。</p>
+          )}
+        </div>
+      ) : null}
+
+      {page === 'footprint' ? (
+        <div className="journal-page">
+          <p className="journal-page-note">
+            只复述你自己排过、写过的东西，看看做到了什么。不记打卡、不排连续天数、不打分。
+          </p>
+          <div className="journal-tabs" role="group" aria-label="按时间尺度查看">
+            {(Object.keys(FOOTPRINT_LABEL) as PlanLevel[]).map((level) => (
+              <button
+                key={level}
+                type="button"
+                className={`journal-tab ${footLevel === level ? 'is-on' : ''}`}
+                aria-pressed={footLevel === level}
+                onClick={() => setFootLevel(level)}
+              >
+                {FOOTPRINT_LABEL[level]}
+              </button>
+            ))}
+          </div>
+          <p className="journal-scale-hint">{FOOTPRINT_PROMPT[footLevel]}</p>
+          <div className="journal-actions">
+            <button type="button" className="button primary" onClick={() => void buildFootprint()} disabled={busy}>
+              {busy ? '正在看这一段的痕迹……' : '看看这段走过的路'}
+            </button>
+          </div>
+          {journal.footprint[footLevel] ? (
+            <div className="journal-result">
+              <p className="journal-result-label">{FOOTPRINT_LABEL[footLevel]}的脚印</p>
+              {journal.footprint[footLevel]!.split('\n').map((line, i) => (
+                <p className="journal-usage-line" key={`${i}-${line}`}>{line}</p>
+              ))}
+            </div>
+          ) : (
+            <p className="journal-empty">这一段还没看过。空着也没关系，不需要补。</p>
+          )}
+        </div>
+      ) : null}
+
+      {page === 'anchor' ? (
+        <div className="journal-page">
+          <p className="journal-page-note">
+            写一句你想走这条路的原因，不用写得漂亮。留着，低落的时候回来看看；改掉也可以。
+          </p>
+          <label className="journal-field">
+            <span>我为什么走这条路</span>
+            <textarea
+              value={anchorDraft}
+              maxLength={200}
+              rows={3}
+              placeholder="比如：想把学的东西真的用起来"
+              onChange={(event) => setAnchorDraft(event.target.value)}
+            />
+          </label>
+          <div className="journal-actions">
+            <button
+              type="button"
+              className="button primary"
+              onClick={() => void buildAnchor()}
+              disabled={busy || !anchorDraft.trim()}
+            >
+              {busy ? '正在收成一句……' : '收成一句'}
+            </button>
+            {journal.anchor ? (
+              <button
+                type="button"
+                className="button ghost"
+                onClick={() => onPatch({ anchor: null, anchorText: null, usageText: null })}
+              >
+                清空这一句
+              </button>
+            ) : null}
+          </div>
+          {journal.anchor ? (
+            <div className="journal-result">
+              <p className="journal-result-label">你写下的原话</p>
+              <p className="journal-quote">{journal.anchor}</p>
+              {journal.anchorText ? (
+                <>
+                  <p className="journal-result-label">收成的一句</p>
+                  <p>{journal.anchorText}</p>
+                </>
+              ) : null}
+              <p className="journal-result-hint">原话一直留着，压缩句只是另一种说法，不改你的意思。</p>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {page === 'boundary' ? (
+        <div className="journal-page">
+          <p className="journal-page-note">
+            几件不必勉强的事。它们不是规定，只是提醒：方法只是工具，不定义一个人能不能考好。
+          </p>
+          <div className="journal-boundary-static">
+            <p>不必刻意制造亢奋的快乐，平静也能学得下去。</p>
+            <p>不必频繁刷经验帖、比别人的进度，短期打鸡血常常换来更累。</p>
+            <p>身体透支、睡不好、持续不舒服时，先休息，不硬撑。</p>
+            <p>所有测试和线索都只是参考，不定义你能不能考好。</p>
+          </div>
+          <label className="journal-field">
+            <span>想让这一句更贴近此刻吗？（可不填）</span>
+            <input
+              value={boundaryContext}
+              maxLength={120}
+              placeholder="比如：最近总在比进度"
+              onChange={(event) => setBoundaryContext(event.target.value)}
+            />
+          </label>
+          <div className="journal-actions">
+            <button type="button" className="button primary" onClick={() => void buildBoundary()} disabled={busy}>
+              {busy ? '正在挑一句……' : '给我一句提醒'}
+            </button>
+          </div>
+          {journal.boundaryText ? (
+            <div className="journal-result">
+              <p className="journal-result-label">给你的提醒</p>
+              <p>{journal.boundaryText}</p>
+            </div>
+          ) : null}
+          <p className="journal-safety-line">
+            如果长期被情绪困住，山谷接不住的部分，请交给专业的人。
+            <button type="button" className="inline-link" onClick={onOpenSafety}>看看安全与帮助</button>
+          </p>
+        </div>
+      ) : null}
+
+      {page !== 'home' ? (
+        <div className="journal-bottom">
+          <button type="button" className="text-button small danger-quiet" onClick={onClear}>
+            清空整本手账
+          </button>
+        </div>
+      ) : null}
+    </section>
+  );
+}

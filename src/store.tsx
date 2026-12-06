@@ -15,10 +15,12 @@ import {
   clearSessionData,
   getMode,
   readEchoes,
+  readJournal,
   readPlan,
   setMode as persistMode,
   wipeAll,
   writeEchoes,
+  writeJournal,
   writePlan,
   type StorageMode,
 } from './persist';
@@ -27,6 +29,7 @@ import type {
   ChatMessage,
   Echo,
   EchoOffer,
+  JournalState,
   MirrorInvite,
   MirrorStage,
   Plan,
@@ -66,6 +69,8 @@ export interface ValleyState {
   relateMuted: boolean;
   /** 提示过的回音对（`新id|旧id`），同一对不重复提示。 */
   relatedPairs: string[];
+  /** 山谷手账：觉察线索与积极情绪来源，可随时清空。 */
+  journal: JournalState;
 }
 
 export const welcomeMessage = (): ChatMessage => ({
@@ -79,6 +84,16 @@ function prefersReducedMotion(): boolean {
   if (typeof window === 'undefined' || !window.matchMedia) return false;
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
+
+export const emptyJournal = (): JournalState => ({
+  clues: {},
+  clueText: null,
+  usageText: null,
+  anchor: null,
+  anchorText: null,
+  footprint: {},
+  boundaryText: null,
+});
 
 export function initialState(): ValleyState {
   return {
@@ -101,6 +116,7 @@ export function initialState(): ValleyState {
     relateHint: null,
     relateMuted: false,
     relatedPairs: [],
+    journal: emptyJournal(),
   };
 }
 
@@ -134,8 +150,10 @@ type Action =
   | { type: 'SET_FIVE_ECHO'; seed: number }
   | { type: 'SET_RELATE_HINT'; newId: string; oldId: string }
   | { type: 'DISMISS_RELATE'; mute?: boolean }
+  | { type: 'SET_JOURNAL'; patch: Partial<JournalState> }
+  | { type: 'CLEAR_JOURNAL' }
   | { type: 'RESET' }
-  | { type: 'HYDRATE'; echoes: Echo[]; plan: Plan | null }
+  | { type: 'HYDRATE'; echoes: Echo[]; plan: Plan | null; journal: JournalState }
   | { type: 'LOAD'; state: ValleyState };
 
 function reducer(state: ValleyState, action: Action): ValleyState {
@@ -147,6 +165,7 @@ function reducer(state: ValleyState, action: Action): ValleyState {
         ...state,
         echoes: action.echoes,
         plan: action.plan,
+        journal: action.journal,
         hydrated: true,
         offer: null,
         relateHint: null,
@@ -287,6 +306,10 @@ function reducer(state: ValleyState, action: Action): ValleyState {
         relateHint: null,
         relateMuted: action.mute ? true : state.relateMuted,
       };
+    case 'SET_JOURNAL':
+      return { ...state, journal: { ...state.journal, ...action.patch } };
+    case 'CLEAR_JOURNAL':
+      return { ...state, journal: emptyJournal() };
     case 'SET_SEASON':
       return { ...state, season: action.season };
     case 'SET_REDUCED':
@@ -364,6 +387,7 @@ function loadState(): ValleyState {
       relateHint: null,
       relateMuted: parsed.relateMuted ?? false,
       relatedPairs: Array.isArray(parsed.relatedPairs) ? parsed.relatedPairs : [],
+      journal: base.journal,
     };
   } catch {
     return base;
@@ -413,9 +437,13 @@ export function ValleyProvider({ children }: { children: ReactNode }) {
       clearedSession.current = true;
     }
     void (async () => {
-      const [echoes, plan] = await Promise.all([readEchoes(mode), readPlan(mode)]);
+      const [echoes, plan, journal] = await Promise.all([
+        readEchoes(mode),
+        readPlan(mode),
+        readJournal(mode),
+      ]);
       if (!alive) return;
-      dispatch({ type: 'HYDRATE', echoes, plan });
+      dispatch({ type: 'HYDRATE', echoes, plan, journal });
       setHydratedFor(mode);
     })();
     return () => {
@@ -435,6 +463,11 @@ export function ValleyProvider({ children }: { children: ReactNode }) {
     void writePlan(mode, state.plan);
   }, [state.plan, writable, mode]);
 
+  useEffect(() => {
+    if (!writable) return;
+    void writeJournal(mode, state.journal);
+  }, [state.journal, writable, mode]);
+
   const switchMode = useCallback((next: StorageMode) => {
     // 切到会话：不动本地库，只是界面从此不再读它；本次会话重新开始。
     if (next === 'session') clearSessionData();
@@ -443,13 +476,17 @@ export function ValleyProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const reload = useCallback(async () => {
-    const [echoes, plan] = await Promise.all([readEchoes(modeRef.current), readPlan(modeRef.current)]);
-    dispatch({ type: 'HYDRATE', echoes, plan });
+    const [echoes, plan, journal] = await Promise.all([
+      readEchoes(modeRef.current),
+      readPlan(modeRef.current),
+      readJournal(modeRef.current),
+    ]);
+    dispatch({ type: 'HYDRATE', echoes, plan, journal });
   }, []);
 
   const wipe = useCallback(async () => {
     await wipeAll();
-    dispatch({ type: 'HYDRATE', echoes: [], plan: null });
+    dispatch({ type: 'HYDRATE', echoes: [], plan: null, journal: emptyJournal() });
   }, []);
 
   useEffect(() => {
@@ -459,12 +496,14 @@ export function ValleyProvider({ children }: { children: ReactNode }) {
         toasts,
         echoes: echoesRef,
         plan: planRef,
+        journal: journalRef,
         hydrated: hydratedRef,
         ...rest
       } = state;
       void toasts;
       void echoesRef;
       void planRef;
+      void journalRef;
       void hydratedRef;
       sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ ...rest, version: 1 }));
     } catch {

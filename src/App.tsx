@@ -61,6 +61,7 @@ const CompanionModal = lazy(() =>
 const PlanWizard = lazy(() => import('./components/PlanWizard').then((m) => ({ default: m.PlanWizard })));
 const SafetyModal = lazy(() => import('./components/SafetyModal').then((m) => ({ default: m.SafetyModal })));
 const SettingsModal = lazy(() => import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal })));
+const JournalPanel = lazy(() => import('./components/JournalPanel').then((m) => ({ default: m.JournalPanel })));
 const Shredder = lazy(() => import('./motion/Shredder.jsx'));
 
 type ConfirmState =
@@ -83,7 +84,7 @@ export default function App() {
   const [tab, setTab] = useState<'talk' | 'echoes'>('talk');
   const [echoView, setEchoView] = useState<'active' | 'archive'>('active');
   const [echoSection, setEchoSection] = useState<EchoSection>('echoes');
-  const [mobileView, setMobileView] = useState<'valley' | 'path' | 'calm' | 'gather'>('valley');
+  const [mobileView, setMobileView] = useState<'valley' | 'path' | 'calm' | 'gather' | 'journal'>('valley');
   /** 练习弹窗、设置页、安全页、练习带过来的回音草稿。 */
   const [exercise, setExercise] = useState<ExerciseDef | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -1011,6 +1012,22 @@ export default function App() {
     setMobileView('gather');
   };
 
+  /** 进「山谷手账」：和静一下心并列的一级去处，顺手收掉静默层。 */
+  const openJournal = () => {
+    setQuietMode('off');
+    setQuietPanelOpen(false);
+    setMobileView('journal');
+  };
+
+  const patchJournal = useCallback(
+    (patch: Partial<import('./types').JournalState>) => dispatch({ type: 'SET_JOURNAL', patch }),
+    [dispatch],
+  );
+  const clearJournal = useCallback(() => {
+    dispatch({ type: 'CLEAR_JOURNAL' });
+    notify('手账清空了，线索和写下的话都不再留着。');
+  }, [dispatch, notify]);
+
   useEffect(() => {
     if (!state.hydrated) return;
     if (firstRunOpen) return;
@@ -1093,7 +1110,9 @@ export default function App() {
               ? 'calm-mode'
               : mobileView === 'gather'
                 ? 'gather-mode'
-                : `mobile-${mobileView}`
+                : mobileView === 'journal'
+                  ? 'journal-mode'
+                  : `mobile-${mobileView}`
           }`}
         >
           <PathPanel
@@ -1217,6 +1236,20 @@ export default function App() {
               />
             </Suspense>
           ) : null}
+          {mobileView === 'journal' ? (
+            <Suspense fallback={null}>
+              <JournalPanel
+                journal={state.journal}
+                plan={state.plan}
+                echoes={state.echoes}
+                modelOn={llmConfigured()}
+                onPatch={patchJournal}
+                onClear={clearJournal}
+                onBack={() => setMobileView('valley')}
+                onOpenSafety={() => setSafetyOpen(true)}
+              />
+            </Suspense>
+          ) : null}
         </main>
 
         <nav className="side-nav mobile-nav" aria-label="主要去处">
@@ -1298,6 +1331,21 @@ export default function App() {
               </svg>
             </span>
             <span className="side-nav-label">静一下心</span>
+          </button>
+          <button
+            type="button"
+            className={mobileView === 'journal' ? 'is-on' : ''}
+            aria-pressed={mobileView === 'journal'}
+            onClick={openJournal}
+          >
+            <span className="side-nav-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M5 4.5h11a2 2 0 0 1 2 2V20H7a2 2 0 0 1-2-2V4.5Z" />
+                <path d="M5 17.5h13" />
+                <path d="M9 8.5h6M9 12h4" />
+              </svg>
+            </span>
+            <span className="side-nav-label">山谷手账</span>
           </button>
           <button
             type="button"

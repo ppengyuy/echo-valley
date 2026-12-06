@@ -26,7 +26,7 @@ export function llmConfigured(): boolean {
   return hasRuntimeKey() || configured;
 }
 
-type WireMessage = {
+export type WireMessage = {
   role: 'system' | 'user' | 'assistant';
   content: string;
 };
@@ -52,7 +52,7 @@ export function recentlyRateLimited(windowMs = 30000): boolean {
   return rateLimitedAt > 0 && Date.now() - rateLimitedAt < windowMs;
 }
 
-async function requestReply(
+export async function requestReply(
   messages: WireMessage[],
   options: { preferZhida?: boolean } = {},
 ): Promise<string | null> {

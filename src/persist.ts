@@ -1,4 +1,4 @@
-import type { Echo, Plan } from './types';
+import type { Echo, JournalState, Plan } from './types';
 
 /**
  * P0 存储层：默认「本地珍藏」（IndexedDB），可手动切「会话模式」（sessionStorage）。
@@ -14,6 +14,7 @@ const NOTICE_KEY = 'echo-valley:first-run-ack';
 const TOUR_KEY = 'echo-valley:tour-seen';
 const SESSION_ECHO_KEY = 'echo-valley:session:echoes';
 const SESSION_PLAN_KEY = 'echo-valley:session:plan';
+const SESSION_JOURNAL_KEY = 'echo-valley:session:journal';
 
 const DB_NAME = 'echo-valley';
 const DB_VERSION = 1;
@@ -21,6 +22,7 @@ const STORE_ECHO = 'echo';
 const STORE_PATH = 'path';
 const STORE_NOTE = 'note';
 const PLAN_KEY = 'main';
+const JOURNAL_KEY = 'main';
 
 function readLS(key: string): string | null {
   try {
@@ -177,6 +179,7 @@ export function clearSessionData(): void {
   try {
     sessionStorage.removeItem(SESSION_ECHO_KEY);
     sessionStorage.removeItem(SESSION_PLAN_KEY);
+    sessionStorage.removeItem(SESSION_JOURNAL_KEY);
   } catch {
     // 忽略
   }
@@ -236,6 +239,105 @@ export async function writePlan(mode: StorageMode, plan: Plan | null): Promise<v
   }
 }
 
+// ---------- 山谷手账 ----------
+
+/** 本地默认：与 store 的 emptyJournal 同结构；这里不 import store，避免循环依赖。 */
+function blankJournal(): JournalState {
+  return {
+    clues: {},
+    clueText: null,
+    usageText: null,
+    anchor: null,
+    anchorText: null,
+    footprint: {},
+    boundaryText: null,
+  };
+}
+
+/** 手账是用户自己选的线索与写的锚点；逐字段校验，坏数据不带进界面。 */
+function sanitizeJournal(value: unknown): JournalState {
+  const base = blankJournal();
+  if (!value || typeof value !== 'object') return base;
+  const data = value as Partial<JournalState>;
+  const text = (item: unknown): string | null =>
+    typeof item === 'string' && item.trim() ? item.slice(0, 600) : null;
+  const clues = data.clues && typeof data.clues === 'object' ? data.clues : {};
+  const footprint: Partial<JournalState['footprint']> = {};
+  if (data.footprint && typeof data.footprint === 'object') {
+    (['day', 'week', 'month', 'year'] as const).forEach((level) => {
+      const line = text((data.footprint as Record<string, unknown>)[level]);
+      if (line) footprint[level] = line;
+    });
+  }
+  return {
+    clues: {
+      channel: text(clues.channel) ?? undefined,
+      anxiety: text(clues.anxiety) ?? undefined,
+      motivation: text(clues.motivation) ?? undefined,
+      stress: text(clues.stress) ?? undefined,
+    },
+    clueText: text(data.clueText),
+    usageText: text(data.usageText),
+    anchor: text(data.anchor),
+    anchorText: text(data.anchorText),
+    footprint,
+    boundaryText: text(data.boundaryText),
+  };
+}
+
+interface JournalRecord {
+  id: string;
+  journal: JournalState;
+}
+
+async function readJournalLocal(): Promise<JournalState> {
+  const record = await withStore<JournalRecord | undefined>(STORE_NOTE, 'readonly', (store) =>
+    store.get(JOURNAL_KEY),
+  );
+  return sanitizeJournal(record?.journal);
+}
+
+export async function writeJournalLocalStore(journal: JournalState): Promise<void> {
+  await withStore(STORE_NOTE, 'readwrite', (store) => {
+    store.put({ id: JOURNAL_KEY, journal } satisfies JournalRecord);
+    return store.getAllKeys();
+  });
+}
+
+function readSessionJournal(): JournalState {
+  try {
+    const raw = sessionStorage.getItem(SESSION_JOURNAL_KEY);
+    return raw ? sanitizeJournal(JSON.parse(raw)) : blankJournal();
+  } catch {
+    return blankJournal();
+  }
+}
+
+export async function readJournal(mode: StorageMode): Promise<JournalState> {
+  if (mode === 'session') return readSessionJournal();
+  try {
+    return await readJournalLocal();
+  } catch {
+    return readSessionJournal();
+  }
+}
+
+export async function writeJournal(mode: StorageMode, journal: JournalState): Promise<void> {
+  if (mode === 'session') {
+    try {
+      sessionStorage.setItem(SESSION_JOURNAL_KEY, JSON.stringify(journal));
+    } catch {
+      // 忽略
+    }
+    return;
+  }
+  try {
+    await writeJournalLocalStore(journal);
+  } catch {
+    // 忽略
+  }
+}
+
 /** 彻底清空本地珍藏：回音、计划、笔记一并清掉，不可恢复。 */
 export async function wipeAll(): Promise<void> {
   clearSessionData();
@@ -265,29 +367,33 @@ export async function wipeAll(): Promise<void> {
 
 export interface BackupFile {
   app: 'echo-valley';
-  version: 2;
+  version: 3;
   mode: 'local';
   exportedAt: number;
   echoes: Echo[];
   plan: Plan | null;
+  journal: JournalState;
 }
 
 export async function buildBackup(): Promise<BackupFile> {
   const echoes = await readEchoesLocal().catch(() => [] as Echo[]);
   const plan = await readPlanLocal().catch(() => null);
+  const journal = await readJournalLocal().catch(() => blankJournal());
   return {
     app: 'echo-valley',
-    version: 2,
+    version: 3,
     mode: 'local',
     exportedAt: Date.now(),
     echoes,
     plan,
+    journal,
   };
 }
 
 export interface ParsedBackup {
   echoes: Echo[];
   plan: Plan | null;
+  journal: JournalState;
 }
 
 /** 只认本产品导出的结构；不认识的字段一律忽略，不猜。 */
@@ -307,12 +413,15 @@ export function parseBackup(raw: string): ParsedBackup {
     data.plan && typeof data.plan === 'object' && Array.isArray((data.plan as Plan).items)
       ? (data.plan as Plan)
       : null;
-  if (!echoes.length && !plan) throw new Error('empty-backup');
-  return { echoes, plan };
+  const journal = sanitizeJournal((data as Partial<BackupFile>).journal);
+  const hasJournal = Object.keys(journal.clues).length > 0 || journal.anchor || journal.clueText;
+  if (!echoes.length && !plan && !hasJournal) throw new Error('empty-backup');
+  return { echoes, plan, journal };
 }
 
 /** 恢复到本地珍藏，覆盖本机现有内容。 */
 export async function applyBackup(parsed: ParsedBackup): Promise<void> {
   await writeEchoesLocal(parsed.echoes);
   await writePlanLocal(parsed.plan);
+  await writeJournalLocalStore(parsed.journal);
 }

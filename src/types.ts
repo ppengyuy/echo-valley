@@ -123,3 +123,34 @@ export interface ToastState {
   text: string;
   hint?: string;
 }
+
+/**
+ * 山谷手账：通用备考觉察线索与积极情绪来源。
+ * 只存用户自己选的线索、自己写的锚点，以及 AI 据此生成的说法；
+ * 线索是参考不是定论，全部可随时修改或清空。
+ */
+export interface JournalClueAnswers {
+  /** 接收通道：视觉 / 阅读书写 / 听觉 / 动觉 */
+  channel?: string;
+  /** 焦虑主要表现：认知 / 躯体 */
+  anxiety?: string;
+  /** 动力来源：掌握目标 / 表现目标 */
+  motivation?: string;
+  /** 面对压力与计划的方式（大五简化） */
+  stress?: string;
+}
+
+export interface JournalState {
+  clues: JournalClueAnswers;
+  /** 「我怎么学」：把线索写成一句参考说法 */
+  clueText: string | null;
+  /** 「我的用法」：线索 + 价值锚点拼成的个人用法 */
+  usageText: string | null;
+  /** 「为什么出发」：用户原话与压缩后的一句 */
+  anchor: string | null;
+  anchorText: string | null;
+  /** 「走过的脚印」：日 / 周 / 月 / 年四级的事实回顾 */
+  footprint: Partial<Record<PlanLevel, string>>;
+  /** 「使用说明」：贴合当下的一句提醒 */
+  boundaryText: string | null;
+}

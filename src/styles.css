@@ -13020,6 +13020,359 @@ svg {
   padding-top: var(--ui-space-2);
 }
 
+/* ============================================================
+   山谷手账：第四个一级去处，一个大面板，五页点进去才展开
+   复用静心页 / 捡到一句话的玻璃语言与视觉收敛令牌
+   ============================================================ */
+
+.split.journal-mode {
+  display: block;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.split.journal-mode > .path-panel,
+.split.journal-mode > .valley-panel {
+  display: none;
+}
+
+.journal-panel {
+  display: block;
+  height: 100%;
+  overflow-y: auto;
+  padding: 24px clamp(18px, 2.4vw, 34px) 40px;
+  scrollbar-width: thin;
+}
+
+.journal-panel > * {
+  max-width: 860px;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.journal-head {
+  align-items: flex-start;
+}
+
+.journal-head h2 {
+  margin: 0;
+}
+
+.journal-head-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.journal-fox {
+  width: 44px;
+  height: 44px;
+  flex: none;
+}
+
+.journal-intro,
+.journal-page-note {
+  margin: 0 0 var(--ui-space-5);
+  font-size: var(--ui-fs-l3);
+  line-height: 1.9;
+  color: var(--ink-soft);
+}
+
+.journal-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.journal-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 20px 20px 18px;
+  text-align: left;
+  border: 1px solid var(--glass-stroke);
+  border-radius: var(--ui-radius);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.68), rgba(255, 255, 255, 0.42));
+  box-shadow: 0 16px 40px -32px var(--shadow-deep), inset 0 1px 0 var(--glass-hi);
+  backdrop-filter: blur(16px) saturate(1.12);
+  -webkit-backdrop-filter: blur(16px) saturate(1.12);
+  cursor: pointer;
+  transition: transform var(--ui-dur) var(--ui-ease), border-color var(--ui-dur) var(--ui-ease),
+    box-shadow var(--ui-dur) var(--ui-ease);
+}
+
+.journal-card:hover,
+.journal-card:focus-visible {
+  transform: translateY(-2px);
+  border-color: var(--accent);
+  outline: none;
+}
+
+.journal-card-mark {
+  font-size: var(--ui-fs-l4);
+  letter-spacing: 0.16em;
+  color: var(--accent-deep);
+  opacity: 0.75;
+}
+
+.journal-card h3 {
+  margin: 0;
+  font-size: var(--ui-fs-l2);
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.journal-card p {
+  margin: 0;
+  font-size: var(--ui-fs-l3);
+  line-height: 1.7;
+  color: var(--ink-soft);
+}
+
+.journal-card-go {
+  margin-top: auto;
+  padding-top: 8px;
+  font-size: var(--ui-fs-l4);
+  color: var(--accent-deep);
+}
+
+.journal-foot {
+  margin: var(--ui-space-5) 0 0;
+  font-size: var(--ui-fs-l4);
+  line-height: 1.8;
+  color: var(--ink-faint);
+}
+
+.journal-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-4);
+}
+
+.clue-group {
+  padding: 18px 20px;
+  border: 1px solid var(--glass-stroke);
+  border-radius: var(--ui-radius);
+  background: rgba(255, 255, 255, 0.5);
+}
+
+.clue-step {
+  margin: 0 0 8px;
+  font-size: var(--ui-fs-l4);
+  letter-spacing: 0.08em;
+  color: var(--accent-deep);
+}
+
+.clue-group h3 {
+  margin: 0 0 14px;
+  font-size: var(--ui-fs-l2);
+  font-weight: 500;
+}
+
+.clue-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 8px;
+}
+
+.clue-option {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  text-align: left;
+  border: 1px solid var(--glass-stroke);
+  border-radius: var(--ui-radius-sm);
+  background: rgba(255, 255, 255, 0.55);
+  cursor: pointer;
+  transition: border-color var(--ui-dur) var(--ui-ease), background-color var(--ui-dur) var(--ui-ease);
+}
+
+.clue-option:hover,
+.clue-option:focus-visible {
+  border-color: var(--accent);
+  outline: none;
+}
+
+.clue-option.is-on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.clue-option-label {
+  font-size: var(--ui-fs-l3);
+  color: var(--ink);
+}
+
+.clue-option-hint {
+  font-size: var(--ui-fs-l4);
+  color: var(--ink-faint);
+}
+
+.journal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.journal-result {
+  padding: 18px 20px;
+  border: 1px solid var(--glass-stroke);
+  border-radius: var(--ui-radius);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0.45));
+}
+
+.journal-result-label {
+  margin: 0 0 10px;
+  font-size: var(--ui-fs-l4);
+  letter-spacing: 0.08em;
+  color: var(--accent-deep);
+}
+
+.journal-result p:not(.journal-result-label):not(.journal-result-hint) {
+  margin: 0 0 8px;
+  font-size: var(--ui-fs-l3);
+  line-height: 1.9;
+  color: var(--ink);
+}
+
+.journal-usage-line {
+  padding-left: 14px;
+  position: relative;
+}
+
+.journal-usage-line::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 0.85em;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  opacity: 0.65;
+}
+
+.journal-result-hint,
+.journal-empty,
+.journal-scale-hint {
+  margin: 12px 0 0;
+  font-size: var(--ui-fs-l4);
+  line-height: 1.8;
+  color: var(--ink-faint);
+}
+
+.journal-quote {
+  font-family: var(--font-serif);
+}
+
+.journal-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.journal-tab {
+  padding: 8px 16px;
+  min-height: 32px;
+  border: 1px solid var(--glass-stroke);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.5);
+  font-size: var(--ui-fs-l3);
+  color: var(--ink-soft);
+  cursor: pointer;
+  transition: color var(--ui-dur) var(--ui-ease), border-color var(--ui-dur) var(--ui-ease),
+    background-color var(--ui-dur) var(--ui-ease);
+}
+
+.journal-tab.is-on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+}
+
+.journal-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.journal-field > span {
+  font-size: var(--ui-fs-l3);
+  color: var(--ink-soft);
+}
+
+.journal-field textarea,
+.journal-field input {
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--glass-stroke);
+  border-radius: var(--ui-radius-sm);
+  background: rgba(255, 255, 255, 0.62);
+  font-family: inherit;
+  font-size: var(--ui-fs-l3);
+  line-height: 1.8;
+  color: var(--ink);
+  resize: vertical;
+}
+
+.journal-field textarea:focus,
+.journal-field input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.journal-boundary-static {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px 20px;
+  border: 1px solid var(--glass-stroke);
+  border-radius: var(--ui-radius);
+  background: rgba(255, 255, 255, 0.5);
+}
+
+.journal-boundary-static p {
+  margin: 0;
+  font-size: var(--ui-fs-l3);
+  line-height: 1.85;
+  color: var(--ink);
+}
+
+.journal-safety-line {
+  margin: var(--ui-space-4) 0 0;
+  font-size: var(--ui-fs-l4);
+  line-height: 1.8;
+  color: var(--ink-faint);
+}
+
+.journal-bottom {
+  margin-top: var(--ui-space-5);
+  padding-top: var(--ui-space-4);
+  border-top: 1px solid var(--glass-stroke);
+}
+
+@media (max-width: 560px) {
+  .journal-panel {
+    padding: 20px 16px 32px;
+  }
+
+  .journal-grid,
+  .clue-options {
+    grid-template-columns: 1fr;
+  }
+
+  .journal-head-right {
+    gap: 4px;
+  }
+
+  .journal-fox {
+    display: none;
+  }
+}
+
 /* 可选优化：确认现场观感后再取消注释
 .app::after { opacity: .35; }                          // 更淡的底纹
 .panel { backdrop-filter: none; background: var(--panel-strong); } // 更低廉感的实底
