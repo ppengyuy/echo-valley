@@ -14,7 +14,7 @@ import { testFallbackEnabled, tryTestFallback } from './testFallback';
  */
 const endpoint =
   (import.meta.env.VITE_ZHIDA_ENDPOINT as string | undefined)?.trim() ||
-  '/api/zhida/v1/chat/completions';
+  `${import.meta.env.BASE_URL}api/zhida/v1/chat/completions`;
 const configured = (import.meta.env.VITE_ZHIDA_ENABLED as string | undefined) === 'true';
 const model =
   (import.meta.env.VITE_ZHIDA_MODEL as string | undefined)?.trim() || 'zhida-fast-1p5';

@@ -170,6 +170,9 @@ export default defineConfig(({ mode }) => {
   const oauthRedirect = (env.ZHIHU_OAUTH_REDIRECT_URI ?? '').trim();
 
   return {
+    // 云函数 HTTP 服务挂在 /echo-valley 路径下，静态资源与接口都要带这个前缀。
+    // 少了它，打包出的 HTML 会引用根目录 /assets/...，浏览器 404 白屏。
+    base: '/echo-valley/',
     plugins: [
       react(),
       zhidaProxy(zhidaSecret),

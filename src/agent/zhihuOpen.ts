@@ -94,7 +94,7 @@ export function clearZhihuToken(): void {
 /** 回调页带回来的授权码换 token；换不到就当作没连过。 */
 export async function exchangeAuthorizationCode(code: string): Promise<boolean> {
   try {
-    const response = await fetch('/api/zhihu-oauth/access_token', {
+    const response = await fetch(`${import.meta.env.BASE_URL}api/zhihu-oauth/access_token`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ code }),
@@ -197,7 +197,7 @@ async function zhihuGet(path: string, token?: string): Promise<unknown | null> {
   try {
     const headers: Record<string, string> = {};
     if (token) headers['X-OAuth-Token'] = token;
-    const response = await fetch(`/api/zhihu-open${path}`, {
+    const response = await fetch(`${import.meta.env.BASE_URL}api/zhihu-open${path}`, {
       headers,
       signal: AbortSignal.timeout(TIMEOUT),
     });
