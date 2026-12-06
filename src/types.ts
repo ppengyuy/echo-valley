@@ -47,8 +47,10 @@ export interface Stone {
   id: string;
   /** 摘录原文，不限字数，但只摘真正让你停下的那段、不整篇搬运。 */
   text: string;
-  /** text 用的是原话还是知乎直答整理版；缺省按原话处理，兼容旧数据。 */
+  /** text 用的是原话还是整理版；缺省按原话处理，兼容旧数据。 */
   textFrom?: 'original' | 'summary';
+  /** 整理版的来源：知乎直答 or 本地提纯；仅 textFrom === 'summary' 时有意义。 */
+  summaryFrom?: 'zhida' | 'local';
   /** 来源（知乎 / 书名 / 作者 / 帖子），无来源不收。 */
   source: string;
   /** 由用户点选，AI 不预判。 */

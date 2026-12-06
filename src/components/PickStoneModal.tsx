@@ -45,13 +45,18 @@ export function PickStoneModal({
   const [page, setPage] = useState(0);
   const [textChoice, setTextChoice] = useState<QuoteTextChoice>('original');
   const [chosenText, setChosenText] = useState('');
+  const [chosenFrom, setChosenFrom] = useState<'zhida' | 'local' | undefined>(undefined);
   const stepRequest = useRef(0);
   const textRef = useRef<HTMLTextAreaElement>(null);
 
-  const handleQuoteChoice = useCallback((choice: QuoteTextChoice, chosen: string) => {
-    setTextChoice(choice);
-    setChosenText(chosen);
-  }, []);
+  const handleQuoteChoice = useCallback(
+    (choice: QuoteTextChoice, chosen: string, from?: 'zhida' | 'local') => {
+      setTextChoice(choice);
+      setChosenText(chosen);
+      setChosenFrom(from);
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -66,6 +71,7 @@ export function PickStoneModal({
     setPickedStep(null);
     setTextChoice('original');
     setChosenText(presetText.trim());
+    setChosenFrom(undefined);
   }, [open, presetText, presetSource]);
 
   // 方法类石子：停顿一下后，让直答把这句经验拆成可垫到路上的小动作；取不到就回退用原文。
@@ -157,6 +163,8 @@ export function PickStoneModal({
       onPick({
         text: finalText,
         textFrom: textChoice === 'summary' && finalText !== cleanText ? 'summary' : 'original',
+        summaryFrom:
+          textChoice === 'summary' && finalText !== cleanText ? chosenFrom ?? 'local' : undefined,
         source: cleanSource,
         type,
         my_note: note.trim() || undefined,

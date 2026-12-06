@@ -524,33 +524,77 @@ export async function generateQuoteBatch(
 /**
  * 「原话总结」：用户读到/写下一句话时，用知乎直答把这句压成一句更清楚的说法。
  *
- * 这是直答整理内容，不是具体用户原话；调用方必须标「知乎直答整理 · 非具体用户原话」，
- * 由用户自己决定收原话还是收总结版。请求失败就返回 null，不弹错、不冒充。
+ * 输入可能是粘了版权声明、链接的一整篇长回答，所以先去噪再截断，避免直答超时。
+ * 直答不可用或失败时，用本地提纯给一句整理版兜底，保证「一定有得选」；
+ * 返回值带 from 标记（zhida / local），调用方据此如实标来源，不冒充直答或原话。
  */
-const QUOTE_SUMMARY_GUARD = `你在帮备考的人整理一句他读到的话。
-把这句话压成一句更清楚、更平实的中文，保留它原本的意思和情绪，不添油加醋。
-只输出一句，20–60 字，就是整理后的说法本身；不要编号、不要引号、不要 Markdown、不要解释你做了什么。
+export type QuoteSummaryResult = { text: string; from: 'zhida' | 'local' };
+
+/** 去掉粘在正文外的版权声明、链接、来源；长文只留前段，避免直答超时。 */
+function cleanQuoteInput(text: string): string {
+  return text
+    .replace(/https?:\/\/\S+/g, '')
+    .replace(/作者[:：]\s*\S{1,30}(?=\s|$)/g, '')
+    .replace(/链接[:：]?\s*/g, '')
+    .replace(/来源[:：]\s*知乎/g, '')
+    .replace(/著作权归作者所有[。.]?/g, '')
+    .replace(/商业转载请联系作者获得授权[，,]?/g, '')
+    .replace(/非商业转载请注明出处[。.]?/g, '')
+    .replace(/\s+/g, ' ')
+    .slice(0, 1600)
+    .trim();
+}
+
+const QUOTE_SUMMARY_GUARD = `你在帮备考的人整理他读到的一段话。
+这段话可能只有一句，也可能是一整篇长回答；先抓住它真正想说的那一两个点，再压成一句更清楚、更平实的中文。
+保留原本的意思和情绪，不添油加醋；不要写成书评、方法清单、推荐语或道理总结。
+只输出一句，20–90 字，就是整理后的说法本身；不要编号、不要引号、不要 Markdown、不要解释你做了什么。
 不要安慰、不要建议、不要承诺、不要评价看的人，不要「加油、上岸、提分、逆袭」。
 不要声称这是某位具体用户的原话，也不要附链接。`;
 
-export async function generateQuoteSummary(text: string): Promise<string | null> {
-  if (!llmConfigured()) return null;
-  const raw = await requestReply(
-    [
-      { role: 'system', content: QUOTE_SUMMARY_GUARD },
-      {
-        role: 'user',
-        content: `用户读到的这句话是：「${text}」\n请把它整理成一句更清楚的说法，只输出这一句。`,
-      },
-    ],
-    { preferZhida: true },
+/** 本地提纯：直答没接上时，从原文里挑一句最像观点的话，保证总有整理版可选。 */
+function localQuoteSummary(cleaned: string): string | null {
+  const sentences = cleaned
+    .split(/(?<=[。！？!?])/)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 12 && s.length <= 110);
+  if (!sentences.length) return cleaned.length <= 110 ? cleaned : null;
+  // 建设性观点优先：同时含主题词和信号词，且不是纯抱怨句。
+  const topical = sentences.filter(
+    (s) => /(学习|记忆|吸收|复习|方法|效率|考试|读书)/.test(s) && !/(浪费光阴|浑浑噩噩|适得其反)/.test(s),
   );
-  if (!raw) return null;
-  const line = raw
-    .split(/\r?\n/)
-    .map((s) => s.replace(/^\s*(?:[-*·•]|\d+[.、)])\s*/, '').replace(/^["「『]|["」』]$/g, '').trim())
-    .find((s) => s.length >= 12 && s.length <= 80 && !/(你|您)应该|你要|你得|建议你|加油|上岸|提分|逆袭|——/.test(s));
-  return line ?? null;
+  const signal = (topical.length ? topical : sentences).find((s) =>
+    /(其实|关键|真正|最重要|原来|说到底|本质|原因|就是因为|意味着|这样一来)/.test(s),
+  );
+  const pool = topical.length ? topical : sentences;
+  const picked = signal ?? pool[Math.min(pool.length - 1, Math.floor(pool.length / 2))];
+  return picked.length > 110 ? `${picked.slice(0, 108)}…` : picked;
+}
+
+export async function generateQuoteSummary(text: string): Promise<QuoteSummaryResult | null> {
+  const cleaned = cleanQuoteInput(text);
+  if (cleaned.length < 8) return null;
+  let line: string | null = null;
+  if (llmConfigured() && !recentlyRateLimited()) {
+    const raw = await requestReply(
+      [
+        { role: 'system', content: QUOTE_SUMMARY_GUARD },
+        { role: 'user', content: `这段话是：\n${cleaned}\n\n请整理成一句更清楚的说法，只输出这一句。` },
+      ],
+      { preferZhida: true },
+    );
+    line =
+      raw
+        ?.split(/\r?\n/)
+        .map((s) => s.replace(/^\s*(?:[-*·•]|\d+[.、)])\s*/, '').replace(/^["「『]|["」』]$/g, '').trim())
+        .find(
+          (s) =>
+            s.length >= 12 && s.length <= 110 && !/(你|您)应该|你要|你得|建议你|先学会|首先要/.test(s),
+        ) ?? null;
+  }
+  if (line) return { text: line, from: 'zhida' };
+  const local = localQuoteSummary(cleaned);
+  return local ? { text: local, from: 'local' } : null;
 }
 
 /**
