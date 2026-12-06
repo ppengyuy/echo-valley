@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { generateCandidates } from '../agent/candidates';
+import type { Quote } from '../data/echoQuotes';
+import { CandidateReferences } from './CandidateReferences';
 import { COPY } from '../copy';
 import type { Plan, PlanItem } from '../types';
 import {
@@ -102,6 +104,7 @@ export function PlanWizard({ open, plan, onClose, onPlan, onUpdatePlan }: PlanWi
   const [ideaLoading, setIdeaLoading] = useState(false);
   const [ideaItems, setIdeaItems] = useState<string[]>([]);
   const [ideaGoal, setIdeaGoal] = useState('');
+  const [ideaReferences, setIdeaReferences] = useState<Quote[]>([]);
   /** 这一轮已经给过的条目，换一批时避开。 */
   const ideaSeen = useRef<string[]>([]);
 
@@ -133,6 +136,7 @@ export function PlanWizard({ open, plan, onClose, onPlan, onUpdatePlan }: PlanWi
     setIdeaOpen(false);
     setIdeaItems([]);
     setIdeaGoal('');
+    setIdeaReferences([]);
     // 只在打开时取一次，避免刚排好一版又被重置。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
@@ -212,6 +216,7 @@ export function PlanWizard({ open, plan, onClose, onPlan, onUpdatePlan }: PlanWi
     setIdeaGoal(goal);
     ideaSeen.current = result.items;
     setIdeaItems(result.items);
+    setIdeaReferences(result.references ?? []);
     setIdeaLoading(false);
   };
 
@@ -224,6 +229,7 @@ export function PlanWizard({ open, plan, onClose, onPlan, onUpdatePlan }: PlanWi
     setIdeaGoal(goal);
     ideaSeen.current = Array.from(new Set([...ideaSeen.current, ...result.items]));
     setIdeaItems(result.items);
+    setIdeaReferences(result.references ?? []);
     setIdeaLoading(false);
   };
 
@@ -379,9 +385,9 @@ export function PlanWizard({ open, plan, onClose, onPlan, onUpdatePlan }: PlanWi
               >
                 {COPY.planWizard.back}
               </button>
-            ) : (
-              <span className="modal-foot-note">{plan ? '重新标一遍会替换现在的小路。' : '慢慢来，一次只想一件事。'}</span>
-            )}
+            ) : plan ? (
+              <span className="modal-foot-note">重新标一遍会替换现在的小路。</span>
+            ) : null}
             <button type="button" className="button primary" disabled={!canProceed || building} onClick={proceed}>
               {step === totalSteps - 1 ? COPY.planWizard.build : COPY.planWizard.next}
             </button>
@@ -611,6 +617,7 @@ export function PlanWizard({ open, plan, onClose, onPlan, onUpdatePlan }: PlanWi
                         <button type="button" className="text-button small" onClick={nextIdeas}>
                           {COPY.candidate.next}
                         </button>
+                        <CandidateReferences references={ideaReferences} />
                         <p className="editor-idea-note">
                           点一条就加到上面，几件都行；最多先放 8 件，往下还能改。
                         </p>

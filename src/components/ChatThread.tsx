@@ -17,6 +17,8 @@ interface ChatThreadProps {
   onDeclineMirror: () => void;
   /** 把自己说过的话放回输入框，改一改再问一次。 */
   onReuse?: (text: string) => void;
+  /** 在自己的气泡下找一点帮助：找同类 / 理一理 / 随手接一句。 */
+  onHelper?: (mode: 'similar' | 'name', text: string) => void;
 }
 
 /**
@@ -74,6 +76,7 @@ export function ChatThread({
   onAcceptMirror,
   onDeclineMirror,
   onReuse,
+  onHelper,
 }: ChatThreadProps) {
   const endRef = useRef<HTMLDivElement>(null);
   const [copied, setCopied] = useState<{ id: string; ok: boolean } | null>(null);
@@ -149,6 +152,26 @@ export function ChatThread({
                 >
                   {COPY.messageReuse}
                 </button>
+              ) : null}
+              {message.role === 'user' && onHelper ? (
+                <>
+                  <button
+                    type="button"
+                    className="message-tool"
+                    onClick={() => onHelper('similar', message.text)}
+                    title={COPY.companion.similarLead}
+                  >
+                    {COPY.companion.entrySimilar}
+                  </button>
+                  <button
+                    type="button"
+                    className="message-tool"
+                    onClick={() => onHelper('name', message.text)}
+                    title={COPY.companion.nameLead}
+                  >
+                    {COPY.companion.entryName}
+                  </button>
+                </>
               ) : null}
             </div>
           </div>

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { MoodKind } from '../types';
 
 interface FoxProps {
   className?: string;
@@ -14,6 +15,8 @@ interface FoxProps {
   walking?: boolean;
   /** 主展示位开启：可以点一下打招呼，有微动作和一句话回应。 */
   interactive?: boolean;
+  /** 由当下状态轻轻带动的轻姿态档位；不打卡跳动画，也不惩罚。 */
+  mood?: MoodKind;
 }
 
 /** 刘看山官方 3D 形象：透明底 WebP，一比一复刻自官方参考图。 */
@@ -35,6 +38,7 @@ export function Fox({
   dozing = false,
   walking = false,
   interactive = false,
+  mood,
 }: FoxProps) {
   const [nodding, setNodding] = useState(false);
   const [wagging, setWagging] = useState(false);
@@ -78,7 +82,7 @@ export function Fox({
     walking ? 'is-walking' : ''
   } ${interactive ? 'is-interactive' : ''} ${
     reaction === 'nod' ? 'is-nodding' : reaction === 'wag' ? 'is-wagging' : ''
-  } ${greeting ? 'is-greeting' : ''}`;
+  } ${greeting ? 'is-greeting' : ''} ${mood ? `is-mood-${mood}` : ''}`;
 
   const inner = (
     <>

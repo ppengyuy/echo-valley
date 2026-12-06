@@ -326,8 +326,27 @@ function loadState(): ValleyState {
     if (!raw) return base;
     const parsed = JSON.parse(raw) as Partial<ValleyState> & { version?: number };
     if (parsed.version && parsed.version !== 1) return base;
-    const messages = Array.isArray(parsed.messages) && parsed.messages.length ? parsed.messages : base.messages;
-    const stones = Array.isArray(parsed.stones) ? parsed.stones : base.stones;
+    // 快照可能是旧版本或被手改过：逐条校验，坏数据不要带进界面。
+    const messages =
+      Array.isArray(parsed.messages) && parsed.messages.length
+        ? parsed.messages.filter(
+            (message) =>
+              message &&
+              typeof message.id === 'string' &&
+              (message.role === 'user' || message.role === 'assistant') &&
+              typeof message.text === 'string' &&
+              typeof message.time === 'number',
+          )
+        : base.messages;
+    const stones = Array.isArray(parsed.stones)
+      ? parsed.stones.filter(
+          (stone) =>
+            stone &&
+            typeof stone.id === 'string' &&
+            typeof stone.text === 'string' &&
+            typeof stone.saved_at === 'number',
+        )
+      : base.stones;
     return {
       ...base,
       ...parsed,
@@ -335,7 +354,7 @@ function loadState(): ValleyState {
       echoes: [],
       plan: null,
       hydrated: false,
-      messages,
+      messages: messages.length ? messages : base.messages,
       stones,
       toasts: [],
       offer: parsed.offer ?? null,
@@ -369,11 +388,22 @@ export function ValleyProvider({ children }: { children: ReactNode }) {
   const [state, dispatch] = useReducer(reducer, undefined, loadState);
   const [mode, setModeState] = useState<StorageMode>(() => getMode());
   const modeRef = useRef(mode);
+  /**
+   * 已经读完的是哪一个模式的数据。
+   *
+   * `state.hydrated` 只在第一次读库后置 true，切模式时它不会回到 false；
+   * 如果写回只判断 hydrated，切回「本地珍藏」的第一帧会把会话里的回音写进
+   * IndexedDB，把原来的珍藏覆盖掉。所以这里单独记「当前读到的是哪个模式」，
+   * 只有它和 mode 对上，才允许写回。
+   */
+  const [hydratedFor, setHydratedFor] = useState<StorageMode | null>(null);
   /** 会话模式每次开新页都从零开始：进来先把上一次标签页里的残响清掉。 */
   const clearedSession = useRef(false);
 
   useEffect(() => {
     modeRef.current = mode;
+    // 换模式的那一刻就禁止写回，直到新模式的数据真的读回来。
+    setHydratedFor((current) => (current === mode ? current : null));
   }, [mode]);
 
   useEffect(() => {
@@ -386,22 +416,24 @@ export function ValleyProvider({ children }: { children: ReactNode }) {
       const [echoes, plan] = await Promise.all([readEchoes(mode), readPlan(mode)]);
       if (!alive) return;
       dispatch({ type: 'HYDRATE', echoes, plan });
+      setHydratedFor(mode);
     })();
     return () => {
       alive = false;
     };
   }, [mode]);
 
-  // 写回只在读完之后进行：避免首帧的空数组把旧珍藏覆盖掉。
+  // 写回只在「这个模式的数据读完了」之后进行：避免首帧的空数组把旧珍藏覆盖掉。
+  const writable = state.hydrated && hydratedFor === mode;
   useEffect(() => {
-    if (!state.hydrated) return;
+    if (!writable) return;
     void writeEchoes(mode, state.echoes);
-  }, [state.echoes, state.hydrated, mode]);
+  }, [state.echoes, writable, mode]);
 
   useEffect(() => {
-    if (!state.hydrated) return;
+    if (!writable) return;
     void writePlan(mode, state.plan);
-  }, [state.plan, state.hydrated, mode]);
+  }, [state.plan, writable, mode]);
 
   const switchMode = useCallback((next: StorageMode) => {
     // 切到会话：不动本地库，只是界面从此不再读它；本次会话重新开始。

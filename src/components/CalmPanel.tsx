@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { CALM_CATEGORIES, CALM_FAQ, CALM_SCIENCE, EXERCISES, type ExerciseDef } from '../exercises';
+import type { MoodKind } from '../types';
 import { Fox } from './Fox';
+import { LightReadingModal } from './LightReading';
 import SplitText from '../motion/SplitText.jsx';
 import JellyRadio from '../motion/JellyRadio.jsx';
 
@@ -10,15 +12,39 @@ interface CalmPanelProps {
   onStart: (exercise: ExerciseDef) => void;
   /** 宽屏没有底部 Tab，这里留一条回山路的门。 */
   onBack?: () => void;
+  /** 最近一条回音的情绪：只用来先递一个可能合适的练习，不做判断。 */
+  mood?: MoodKind | null;
 }
+
+/** 情绪到练习的对应：只挑一个先递过去，其余照常可以自己翻。 */
+const MOOD_LABEL: Record<MoodKind, string> = {
+  anxious: '紧绷',
+  tired: '疲惫',
+  calm: '平稳',
+  good: '还好',
+  light: '轻快',
+  proud: '有成就感',
+};
+
+const MOOD_PICK: Record<MoodKind, { id: string; why: string }> = {
+  anxious: { id: 'breath', why: '心跳快的时候，先把呼气拉长一点' },
+  tired: { id: 'pmr', why: '累到不想动的时候，让身体先松下来' },
+  calm: { id: 'grounding', why: '平稳的时候，正好把注意力放回身边' },
+  good: { id: 'tiny', why: '状态还行，就做一件很小的实事' },
+  light: { id: 'schulte', why: '轻快的时候，玩一个不费劲的专注小游戏' },
+  proud: { id: 'tiny', why: '有成就感的时候，顺手再推一小步' },
+};
 
 /**
  * 🧘 静一下心：自助身心调节工具箱。
  * 这里没有打卡、没有连续奖励、不记录打开过哪个练习。
  */
-export function CalmPanel({ onOpenSettings, onOpenSafety, onStart, onBack }: CalmPanelProps) {
+export function CalmPanel({ onOpenSettings, onOpenSafety, onStart, onBack, mood = null }: CalmPanelProps) {
   const [filter, setFilter] = useState<(typeof CALM_CATEGORIES)[number]>('全部');
+  const [readingOpen, setReadingOpen] = useState(false);
   const visible = filter === '全部' ? EXERCISES : EXERCISES.filter((item) => item.cat === filter);
+  const pick = mood ? MOOD_PICK[mood] : null;
+  const picked = pick ? EXERCISES.find((item) => item.id === pick.id) : undefined;
 
   return (
     <section className="panel calm-panel" aria-labelledby="calm-title">
@@ -67,9 +93,31 @@ export function CalmPanel({ onOpenSettings, onOpenSafety, onStart, onBack }: Cal
         </p>
       </div>
 
+      {picked && pick ? (
+        <div className="calm-pick">
+          <p className="calm-pick-note">
+            最近一条回音是「{MOOD_LABEL[mood!]}」，{pick.why}。不合适就往下自己翻，这里不替你定。
+          </p>
+          <button type="button" className="calm-pick-go" onClick={() => onStart(picked)}>
+            先试「{picked.name}」
+          </button>
+        </div>
+      ) : null}
+
+      {/* 最显眼的一张：不想学、也刷不动手机的时候，先来翻一页闲书。 */}
+      <article className="calm-lead-card">
+        <div className="calm-lead-copy">
+          <span className="calm-card-cat">不想学的时候</span>
+          <h3>翻一页闲书</h3>
+          <p>不用学，也不用硬刷手机。读一小段，就只是歇一会儿。</p>
+        </div>
+        <button type="button" className="calm-lead-go" onClick={() => setReadingOpen(true)}>
+          📖 翻一页
+        </button>
+      </article>
+
       <div className="calm-filters">
-        <JellyRadio
-          items={CALM_CATEGORIES}
+        <JellyRadio          items={CALM_CATEGORIES}
           value={filter}
           onChange={(next: any) => setFilter(next as (typeof CALM_CATEGORIES)[number])}
           size="sm"
@@ -93,6 +141,8 @@ export function CalmPanel({ onOpenSettings, onOpenSafety, onStart, onBack }: Cal
       </div>
 
       {!visible.length ? <p className="calm-empty">这一类暂时没有练习，换个标签看看。</p> : null}
+
+      <LightReadingModal open={readingOpen} onClose={() => setReadingOpen(false)} />
 
       <section className="calm-section" aria-labelledby="calm-science-title">
         <p className="eyebrow">

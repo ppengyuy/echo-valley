@@ -13,8 +13,6 @@ interface HeaderProps {
   onReduced: (value: boolean) => void;
   onRehearsal: () => void;
   onModelSettings: () => void;
-  onSettings: () => void;
-  onCalm: () => void;
 }
 
 const SEASONS: Season[] = ['spring', 'summer', 'autumn', 'winter'];
@@ -26,8 +24,6 @@ export function Header({
   onReduced,
   onRehearsal,
   onModelSettings,
-  onSettings,
-  onCalm,
 }: HeaderProps) {
   useSyncExternalStore(subscribe, snapshot, () => 'off');
   const modelOn = hasRuntimeKey();
@@ -79,20 +75,7 @@ export function Header({
 
         <MusicPlayer />
 
-        <div className="quiet-tools">
-          <WarmTooltip content="九个很小的练习" side="bottom">
-            <button type="button" className="text-button small quiet-link calm-link" onClick={onCalm}>
-              静一下心
-            </button>
-          </WarmTooltip>
-          <WarmTooltip content="存储、备份、清空" side="bottom">
-            <button type="button" className="text-button small quiet-link" onClick={onSettings}>
-              设置
-            </button>
-          </WarmTooltip>
-        </div>
-
-        {/* 次要工具收进一处：一级只留常用入口，避免顶部一排小字抢视线 */}
+        {/* 主要去处与设置都在左侧导航，顶部只留季节、模型、声音和次要工具 */}
         <details className="more-tools">
           <summary aria-label="更多设置与说明">更多</summary>
           <div className="more-tools-card">

@@ -236,6 +236,11 @@ export async function downloadEchoCard(echo: Echo): Promise<void> {
     lines = wrapText(ctx, echo.text.trim(), maxWidth);
     if (lines.length <= 16) break;
   }
+  // 到了最小字号还放不下，就截到 16 行收尾：宁可少一行，也不能压在山上和落款上。
+  if (lines.length > 16) {
+    lines = lines.slice(0, 16);
+    lines[15] = `${lines[15].replace(/[，。；、,.;]$/, '')}…`;
+  }
   const lineHeight = Math.round(fontSize * 1.8);
   const blockHeight = lines.length * lineHeight;
   const firstY = Math.max(300, Math.round(cy - blockHeight / 2 + fontSize * 0.82));

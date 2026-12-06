@@ -14,6 +14,9 @@ interface StoneListProps {
   onReorder: (id: string, targetId: string) => void;
   onUpdateTags: (id: string, tags: string[]) => void;
   justPickedId?: string | null;
+  /** 从别处点过来、要直接打开的那一颗。 */
+  focusId?: string | null;
+  onFocusHandled?: () => void;
 }
 
 export function StoneList({
@@ -25,6 +28,8 @@ export function StoneList({
   onReorder,
   onUpdateTags,
   justPickedId,
+  focusId = null,
+  onFocusHandled,
 }: StoneListProps) {
   const [query, setQuery] = useState('');
   const [tag, setTag] = useState('all');
@@ -34,9 +39,21 @@ export function StoneList({
   const dragIdRef = useRef<string | null>(null);
   const [tagEditId, setTagEditId] = useState<string | null>(null);
   const [tagDraft, setTagDraft] = useState('');
-  /** 点开哪一颗看全文；不点就保持两行预览，不主动展开。 */
+  /** 点开哪一颗：点石子直接进它自己的那一页，不在列表里撑开。 */
   const [openId, setOpenId] = useState<string | null>(null);
   const waterRef = useRef<HTMLTextAreaElement>(null);
+
+  // 刚捡回来的那一颗，直接送进它自己的页面看一眼。
+  useEffect(() => {
+    if (justPickedId) setOpenId(justPickedId);
+  }, [justPickedId]);
+
+  // 从输入框点过来的石子：展开它，并把「已处理」交回上层，免得反复弹。
+  useEffect(() => {
+    if (!focusId) return;
+    setOpenId(focusId);
+    onFocusHandled?.();
+  }, [focusId]);
 
   // 放进水里写的这段也不限字数：框随内容长高，写多少都看得全。
   useEffect(() => {
@@ -94,153 +111,226 @@ export function StoneList({
     if (from && from !== targetId) onReorder(from, targetId);
   };
 
+  const openStone = openId ? stones.find((stone) => stone.id === openId) ?? null : null;
+  const openIndex = openStone ? shown.findIndex((stone) => stone.id === openStone.id) : -1;
+  const step = (delta: number) => {
+    if (openIndex < 0) return;
+    const next = shown[openIndex + delta];
+    if (next) setOpenId(next.id);
+  };
+
   return (
     <div className="stone-view">
-      <div className="echo-search">
-        <span className="echo-search-icon" aria-hidden="true">⌕</span>
-        <input
-          type="search"
-          value={query}
-          placeholder={COPY.stone.searchPlaceholder}
-          aria-label={COPY.stone.searchPlaceholder}
-          onChange={(event) => setQuery(event.target.value)}
-        />
-        {searching ? (
-          <button type="button" className="echo-search-clear" onClick={() => setQuery('')}>
-            清除
-          </button>
-        ) : null}
-      </div>
-
-      {tags.length > 0 ? (
-        <div className="tag-filter">
-          <JellyRadio
-            items={[
-              { value: 'all', label: COPY.tagFilterAll },
-              ...tags.map((item) => ({ value: item, label: item })),
-            ]}
-            value={tag}
-            onChange={(next: any) => setTag(next)}
-            size="sm"
-            ariaLabel="按标签筛选石子"
-            swell={0.08}
-            gap={6}
-          />
-        </div>
-      ) : null}
-
-      {shown.length === 0 ? (
-        <div className="echo-empty stone-empty">
-          <div className="stone-empty-pebbles" aria-hidden="true">
-            <StonePebble shape={2} type="touch" size={30} />
-            <StonePebble shape={5} type="method" size={26} />
+      {openStone ? (
+        <article className="stone-detail">
+          <div className="stone-detail-bar">
+            <button type="button" className="text-button small" onClick={() => setOpenId(null)}>
+              ← 回到溪滩
+            </button>
+            {openIndex >= 0 ? (
+              <span className="stone-detail-index">
+                {openIndex + 1} / {shown.length}
+              </span>
+            ) : null}
           </div>
-          <p>{searching || tag !== 'all' ? COPY.stone.searchEmpty : COPY.stone.empty}</p>
-        </div>
-      ) : (
-        <div className="stone-list">
-          {shown.map((stone) => (
-            <article
-              key={stone.id}
-              className={`stone-row ${dragId === stone.id ? 'is-dragging' : ''} ${
-                justPickedId === stone.id ? 'just-picked' : ''
-              }`}
-              draggable={!reduced && !searching && tag === 'all'}
-              onDragStart={(event) => {
-                beginDrag(stone.id);
-                event.dataTransfer.effectAllowed = 'move';
-              }}
-              onDragOver={(event) => event.preventDefault()}
-              onDrop={() => dropOn(stone.id)}
-              onDragEnd={() => {
-                dragIdRef.current = null;
-                setDragId(null);
-              }}
-            >
-              <div className="stone-mark" aria-hidden="true">
-                <StonePebble shape={shapeFor(stone.id)} type={stone.type} size={38} />
-              </div>
-              <div className="stone-main">
-                {/* 整块可点：点一下展开看全文，再点收起；不用先摸到某个小按钮 */}
+
+          <div className="stone-detail-body">
+            <div className="stone-detail-pebble" aria-hidden="true">
+              <StonePebble shape={shapeFor(openStone.id)} type={openStone.type} size={64} />
+            </div>
+            <p className="stone-detail-kicker">
+              {openStone.type === 'method' ? '方法石子' : '陪你一会儿的一句话'}
+            </p>
+            <p className="stone-detail-text">{openStone.text}</p>
+            <p className="stone-detail-source">
+              {COPY.stone.sourceLine.replace('{source}', openStone.source)}
+            </p>
+            {openStone.my_note ? (
+              <p className="stone-detail-note">批注：{openStone.my_note}</p>
+            ) : null}
+
+            <div className="stone-detail-tags">
+              {(openStone.tags ?? []).map((item) => (
+                <span key={item} className="echo-tag"># {item}</span>
+              ))}
+              {tagEditId === openStone.id ? (
+                <span className="stone-tag-edit">
+                  <input
+                    value={tagDraft}
+                    autoFocus
+                    placeholder="标签，逗号分隔"
+                    aria-label="给这颗石子贴标签"
+                    onChange={(event) => setTagDraft(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') saveTags(openStone);
+                      if (event.key === 'Escape') {
+                        setTagEditId(null);
+                        setTagDraft('');
+                      }
+                    }}
+                  />
+                  <button type="button" onClick={() => saveTags(openStone)}>好</button>
+                </span>
+              ) : (
                 <button
                   type="button"
-                  className={`stone-text-toggle ${openId === stone.id ? 'is-open' : ''}`}
-                  aria-expanded={openId === stone.id}
-                  aria-label={openId === stone.id ? '收起这句话' : '看这句话的全文'}
-                  onClick={() => setOpenId(openId === stone.id ? null : stone.id)}
+                  className="stone-tag-add"
+                  title="贴个标签"
+                  onClick={() => {
+                    setTagEditId(openStone.id);
+                    setTagDraft((openStone.tags ?? []).join(' '));
+                  }}
                 >
-                  <p className={`stone-text ${openId === stone.id ? 'is-open' : ''}`}>{stone.text}</p>
-                  {stone.text.length > 34 ? (
-                    <span className="stone-text-more" aria-hidden="true">
-                      {openId === stone.id ? '收起' : '看全文'}
-                    </span>
-                  ) : null}
+                  + 标签
                 </button>
-                <p className="stone-source">
-                  {COPY.stone.sourceLine.replace('{source}', stone.source)}
-                </p>
-                <div className="stone-meta">
-                  {stone.my_note ? (
-                    <span className={`stone-note ${openId === stone.id ? 'is-open' : ''}`}>
-                      批注：{stone.my_note}
-                    </span>
-                  ) : null}
-                  {(stone.tags ?? []).map((item) => (
-                    <span key={item} className="echo-tag"># {item}</span>
-                  ))}
-                  {tagEditId === stone.id ? (
-                    <span className="stone-tag-edit">
-                      <input
-                        value={tagDraft}
-                        autoFocus
-                        placeholder="标签，逗号分隔"
-                        aria-label="给这颗石子贴标签"
-                        onChange={(event) => setTagDraft(event.target.value)}
-                        onKeyDown={(event) => {
-                          if (event.key === 'Enter') saveTags(stone);
-                          if (event.key === 'Escape') {
-                            setTagEditId(null);
-                            setTagDraft('');
-                          }
-                        }}
-                      />
-                      <button type="button" onClick={() => saveTags(stone)}>好</button>
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      className="stone-tag-add"
-                      title="贴个标签"
-                      onClick={() => {
-                        setTagEditId(stone.id);
-                        setTagDraft((stone.tags ?? []).join(' '));
-                      }}
-                    >
-                      + 标签
-                    </button>
-                  )}
-                </div>
-                <div className="stone-actions">
-                  {stone.type === 'method' ? (
-                    <button type="button" onClick={() => onToPath(stone)}>
-                      {COPY.stone.toPath}
-                    </button>
-                  ) : (
-                    <button type="button" onClick={() => openWriting(stone)}>
-                      {COPY.stone.intoWater}
-                    </button>
-                  )}
-                  <button type="button" onClick={() => onLetFlow(stone)}>
-                    {COPY.stone.letFlow}
-                  </button>
-                </div>
-              </div>
-            </article>
-          ))}
-        </div>
-      )}
+              )}
+            </div>
 
-      {stones.length > 0 ? <p className="stone-foot-note">{COPY.stone.dragHint}</p> : null}
+            <div className="stone-detail-actions">
+              {openStone.type === 'method' ? (
+                <button type="button" className="button primary" onClick={() => onToPath(openStone)}>
+                  {COPY.stone.toPath}
+                </button>
+              ) : (
+                <button type="button" className="button primary" onClick={() => openWriting(openStone)}>
+                  {COPY.stone.intoWater}
+                </button>
+              )}
+              <button type="button" className="button ghost" onClick={() => onLetFlow(openStone)}>
+                {COPY.stone.letFlow}
+              </button>
+            </div>
+          </div>
+
+          {shown.length > 1 ? (
+            <div className="stone-detail-nav">
+              <button
+                type="button"
+                className="text-button small"
+                disabled={openIndex <= 0}
+                onClick={() => step(-1)}
+              >
+                上一颗
+              </button>
+              <button
+                type="button"
+                className="text-button small"
+                disabled={openIndex < 0 || openIndex >= shown.length - 1}
+                onClick={() => step(1)}
+              >
+                下一颗
+              </button>
+            </div>
+          ) : null}
+        </article>
+      ) : (
+        <>
+          <div className="echo-search">
+            <span className="echo-search-icon" aria-hidden="true">⌕</span>
+            <input
+              type="search"
+              value={query}
+              placeholder={COPY.stone.searchPlaceholder}
+              aria-label={COPY.stone.searchPlaceholder}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+            {searching ? (
+              <button type="button" className="echo-search-clear" onClick={() => setQuery('')}>
+                清除
+              </button>
+            ) : null}
+          </div>
+
+          {tags.length > 0 ? (
+            <div className="tag-filter">
+              <JellyRadio
+                items={[
+                  { value: 'all', label: COPY.tagFilterAll },
+                  ...tags.map((item) => ({ value: item, label: item })),
+                ]}
+                value={tag}
+                onChange={(next: any) => setTag(next)}
+                size="sm"
+                ariaLabel="按标签筛选石子"
+                swell={0.08}
+                gap={6}
+              />
+            </div>
+          ) : null}
+
+          {shown.length === 0 ? (
+            <div className="echo-empty stone-empty">
+              <div className="stone-empty-pebbles" aria-hidden="true">
+                <StonePebble shape={2} type="touch" size={30} />
+                <StonePebble shape={5} type="method" size={26} />
+              </div>
+              <p>{searching || tag !== 'all' ? COPY.stone.searchEmpty : COPY.stone.empty}</p>
+            </div>
+          ) : (
+            <div className="stone-list">
+              {shown.map((stone) => (
+                <article
+                  key={stone.id}
+                  className={`stone-row ${dragId === stone.id ? 'is-dragging' : ''} ${
+                    justPickedId === stone.id ? 'just-picked' : ''
+                  }`}
+                  draggable={!reduced && !searching && tag === 'all'}
+                  onDragStart={(event) => {
+                    beginDrag(stone.id);
+                    event.dataTransfer.effectAllowed = 'move';
+                  }}
+                  onDragOver={(event) => event.preventDefault()}
+                  onDrop={() => dropOn(stone.id)}
+                  onDragEnd={() => {
+                    dragIdRef.current = null;
+                    setDragId(null);
+                  }}
+                >
+                  <button
+                    type="button"
+                    className="stone-row-open"
+                    aria-label={`打开这一颗石子：${stone.text.slice(0, 20)}`}
+                    onClick={() => setOpenId(stone.id)}
+                  >
+                    <span className="stone-mark" aria-hidden="true">
+                      <StonePebble shape={shapeFor(stone.id)} type={stone.type} size={38} />
+                    </span>
+                    <span className="stone-main">
+                      <span className="stone-text">{stone.text}</span>
+                      <span className="stone-source">
+                        {COPY.stone.sourceLine.replace('{source}', stone.source)}
+                      </span>
+                      <span className="stone-meta">
+                        {stone.my_note ? <span className="stone-note">批注：{stone.my_note}</span> : null}
+                        {(stone.tags ?? []).map((item) => (
+                          <span key={item} className="echo-tag"># {item}</span>
+                        ))}
+                      </span>
+                    </span>
+                    <span className="stone-row-more" aria-hidden="true">›</span>
+                  </button>
+                  <div className="stone-actions">
+                    {stone.type === 'method' ? (
+                      <button type="button" onClick={() => onToPath(stone)}>
+                        {COPY.stone.toPath}
+                      </button>
+                    ) : (
+                      <button type="button" onClick={() => openWriting(stone)}>
+                        {COPY.stone.intoWater}
+                      </button>
+                    )}
+                    <button type="button" onClick={() => onLetFlow(stone)}>
+                      {COPY.stone.letFlow}
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+
+          {stones.length > 0 ? <p className="stone-foot-note">{COPY.stone.dragHint}</p> : null}
+        </>
+      )}
 
       <Modal
         open={writing !== null}

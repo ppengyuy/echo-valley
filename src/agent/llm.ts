@@ -1,4 +1,5 @@
 import type { ChatMessage } from '../types';
+import { matchBucket, type Quote } from '../data/echoQuotes';
 import { FALLBACKS, wantsOptions } from '../data/fallbacks';
 import { checkReply } from './guard';
 import { LIUKANSHAN_SYSTEM_PROMPT } from './systemPrompt';
@@ -123,6 +124,10 @@ async function requestReply(
 export async function generateWithLlm(
   history: ChatMessage[],
   userText: string,
+  /** 用户主动允许参考的、他自己保存过的回音；默认不带。 */
+  memories: string[] = [],
+  /** 这几天的处境：有考试临近时，只让语气放轻，不新增别的动作。 */
+  tone: { examSoon?: boolean } = {},
 ): Promise<string | null> {
   if (!llmConfigured()) return null;
 
@@ -148,9 +153,20 @@ export async function generateWithLlm(
   let correction: string | undefined;
 
   for (let attempt = 0; attempt < 2; attempt += 1) {
+    const memoryBlock = memories.length
+      ? `他自己写下过这些回音，并允许你参考：\n${memories
+          .slice(0, 6)
+          .map((line) => `- ${line}`)
+          .join('\n')}\n如果这一句和其中某一条特别接近，可以轻轻带一句「你上次也写过类似的话」，只做呼应。\n不要逐条复述、不要点评他的过去、不要归纳他是什么样的人，也不要说「你总是」「你一直在」。`
+      : '';
+
     const userContent = [
       ZHIDA_STYLE_GUARD,
+      tone.examSoon
+        ? '这几天他有一场考试。语气放轻、放稳：稳住就好，不要加码、不要催、不要提冲刺口号，也不要说「再坚持一下」。'
+        : '',
       askedOptions ? '他现在明确要办法：请给出两条不同的走法，各说一句代价，再把选择交回去。' : '',
+      memoryBlock,
       correction ? `上一条回复被退回：${correction}` : '',
       `用户说：「${userText}」`,
     ]
@@ -211,6 +227,8 @@ export interface CandidateTextOptions {
   stage?: string;
   /** 这一轮已经给过的条目，最多带 30 条，避免 prompt 过长。 */
   exclude?: string[];
+  /** 知乎公开回答里的真实处境（已脱敏），只作素材，不照抄。 */
+  references?: Quote[];
 }
 
 /**
@@ -231,13 +249,19 @@ export async function generateCandidateText(
   const excludeLine = excludeList.length
     ? `\n下面这些已经给过，请避开，换一些别的：\n${excludeList.join('\n')}`
     : '';
+  const references = (opts.references ?? []).slice(0, 5);
+  const referenceBlock = references.length
+    ? `\n下面是知乎公开回答里真实备考者的处境（已脱敏，只作素材，不要照抄、不要复述情绪）：\n${references
+        .map((quote) => `- [${quote.bucket}] ${quote.text}`)
+        .join('\n')}\n只从这些处境里提炼他们实际做过的、很小的动作；不要写学习方法、资料、报班、押题。`
+    : '';
 
   const raw = await requestReply(
     [
       { role: 'system', content: CANDIDATE_GUARD },
       {
         role: 'user',
-        content: `这位备考者想靠近的方向是：${goal}${stageLine}\n请给出这个方向下常见的备考动作，给 10–15 条，每行一件，不要编号。${excludeLine}`,
+        content: `这位备考者想靠近的方向是：${goal}${stageLine}\n请给出这个方向下常见的备考动作，给 10–15 条，每行一件，不要编号。${referenceBlock}${excludeLine}`,
       },
     ],
     { preferZhida: true },
@@ -493,3 +517,438 @@ export async function generateQuoteBatch(
   const unique = [...new Set(lines)];
   return unique.length >= 4 ? unique.slice(0, asked).join('\n') : null;
 }
+
+/**
+ * 「同频回声」：用户读到/写下一句话时，用知乎直答生成几条同类念头。
+ *
+ * 这是直答生成内容，不是具体用户原话；调用方必须标「知乎直答整理 ·
+ * 非具体用户原话」，不能冒充真实原声。一次给 3–5 条，让「也有人这样想」
+ * 不是孤零零一句。
+ */
+const QUOTE_ECHO_GUARD = `你在为一句话找「同频的回声」。
+参考知乎上公开的备考问答与经历分享，写别人可能也有的类似念头。
+只输出 4–6 行，每行一句，18–60 字，必须是具体的处境（时间、地点、动作），
+第一人称或「有人/很多人」都可以；句式要杂，不要每句都以「我」开头。
+不要安慰、不要建议、不要承诺、不要评价看的人、不要编号、不要解释、不要 Markdown。
+不要出现病症名、诊断词，也不要写「加油、上岸、提分、逆袭」。
+不要声称这是某位具体用户的原话，也不要附链接。`;
+
+export async function generateEchoesForQuote(
+  text: string,
+  exclude: string[] = [],
+): Promise<string[] | null> {
+  if (!llmConfigured()) return null;
+  const avoid = exclude.slice(-20);
+  const raw = await requestReply(
+    [
+      { role: 'system', content: QUOTE_ECHO_GUARD },
+      {
+        role: 'user',
+        content: [
+          `用户读到的这句话是：「${text}」`,
+          `写 4–5 条别人可能也有的类似念头，每条一行。`,
+          avoid.length ? `下面这些已经出现过，不要再写：\n${avoid.join('\n')}` : '',
+        ]
+          .filter(Boolean)
+          .join('\n\n'),
+      },
+    ],
+    { preferZhida: true },
+  );
+  if (!raw) return null;
+  const lines = raw
+    .split(/\r?\n/)
+    .map((line) =>
+      line
+        .replace(/^\s*(?:[-*·•]|\d+[.、)])\s*/, '')
+        .replace(/^["「『]|["」』]$/g, '')
+        .trim(),
+    )
+    .filter((line) => batchLinePasses(line) && !avoid.includes(line));
+  const unique = [...new Set(lines)];
+  return unique.length ? unique.slice(0, 4) : null;
+}
+
+/**
+ * 「找同类」：根据用户这句话，让知乎直答从公开备考问答里筛出处境最贴近的几条片段。
+ *
+ * 与本地预设原声库区分：这里的内容随用户这句话变化，来自直答整理，
+ * 不是某位具体用户的逐字原话，也不附指向他人回答的链接；取不到合格条目时返回 null，
+ * 由界面显示空状态，不回退到写死的默认原声。
+ */
+const SIMILAR_GUARD = `你在根据一位备考者说的这句话，从知乎公开的备考问答与经历分享里，找处境最贴近的几条同路人片段。
+【贴合】必须围绕他这句话里具体的担心、场景或动作，不要泛泛铺开别的烦恼面。
+【要什么】第一人称或「有人/很多人」的真实感片段，有具体处境（时间/地点/动作），每条 18–70 字。
+【不要】学习方法、用什么资料、报什么班、考多少分、怎么提分；安慰、建议、承诺结果；评价看的人；编号、解释、Markdown；病症名、诊断词；「加油、上岸、提分、逆袭」。
+不要声称这是某位具体用户的原话，不要附链接。只输出 3 行，每行一句。`;
+
+export async function generateSimilarQuotes(
+  text: string,
+  exclude: string[] = [],
+): Promise<Quote[] | null> {
+  if (!llmConfigured()) return null;
+  const avoid = exclude.slice(-20);
+  const raw = await requestReply(
+    [
+      { role: 'system', content: SIMILAR_GUARD },
+      {
+        role: 'user',
+        content: [
+          `他说：「${text}」`,
+          `围绕这句话的处境，给 3 条最贴近的同路人片段，每条一行。`,
+          avoid.length ? `下面这些已经出现过，不要再写：\n${avoid.join('\n')}` : '',
+        ]
+          .filter(Boolean)
+          .join('\n\n'),
+      },
+    ],
+    { preferZhida: true },
+  );
+  if (!raw) return null;
+  const lines = raw
+    .split(/\r?\n/)
+    .map((line) =>
+      line
+        .replace(/^\s*(?:[-*·•]|\d+[.、)])\s*/, '')
+        .replace(/^["「『]|["」』]$/g, '')
+        .trim(),
+    )
+    .filter((line) => batchLinePasses(line) && !avoid.includes(line));
+  const unique = [...new Set(lines)];
+  if (unique.length < 2) return null;
+  const ordered = unique
+    .map((line) => ({ line, score: voiceScore(line) }))
+    .sort((a, b) => b.score - a.score)
+    .map((item) => item.line)
+    .slice(0, 3);
+  const bucket = matchBucket(text) ?? 'tired';
+  return ordered.map((line, index) => ({
+    id: `similar-${bucket}-${index}-${Date.now()}`,
+    text: line,
+    bucket,
+    kind: 'experience' as const,
+    provenance: 'zhida' as const,
+    source: { platform: '知乎' as const, author: '知乎直答整理' },
+  }));
+}
+
+/* ------------------------------------------------------------------
+ * 方法类石子：把一句读到的经验，拆成可垫到路上的小动作
+ * ------------------------------------------------------------------ */
+
+const METHOD_BREAKDOWN_GUARD = `你在把一段读到的方法或经验，拆成备考者这一周能垫到路上的小动作。
+【要什么】12–15 个具体、可执行的小步骤：每个是当下就能做的一个动作或一个简单安排（比如翻开哪一块、把什么列出来、对照哪里、隔多久回看一次），短句，每条不超过 28 字，落到「今天或这一周能做什么」。动作之间要不一样，别把同一件事换个说法重复。
+【不要】讲原理、把内容概括成层级或要点；推荐资料/课程/工具；承诺提分或上岸；安慰鼓励；编号、解释、Markdown、加粗符号；问句；标题式短句；病症名；夸张口号。
+不要声称这是某位具体用户的做法，不要附链接。每行只写一个动作，不要序号、不要符号。`;
+
+/**
+ * 把方法类石子的那句话交给直答，拆成 1–2 个可执行小动作。
+ *
+ * 与原声筛选区分：这里产出的是待办级动作短句，不走原声口吻过滤；
+ * 取不到合格条目时返回 null，界面回退为「直接用原文垫脚」，不回退本地写死清单。
+ */
+export async function generateMethodBreakdown(text: string): Promise<string[] | null> {
+  if (!llmConfigured()) return null;
+  const trimmed = text.trim();
+  if (trimmed.length < 8) return null;
+  // 长文重点通常在前；只把前 400 字送模型，避免整段稀释重点、拖长响应。
+  const excerpt = trimmed.length > 400 ? `${trimmed.slice(0, 400)}……` : trimmed;
+  const raw = await requestReply(
+    [
+      { role: 'system', content: METHOD_BREAKDOWN_GUARD },
+      { role: 'user', content: `读到的这段方法：「${excerpt}」` },
+    ],
+    { preferZhida: true },
+  );
+  if (!raw) return null;
+  const lines = raw
+    .split(/\r?\n/)
+    .map((line) =>
+      line
+        .replace(/^#+\s*/, '')
+        .replace(/\*\*/g, '')
+        .replace(/\*/g, '')
+        .replace(/`/g, '')
+        .replace(/^["「『]|["」』]$/g, '')
+        .replace(/^\s*(?:[-*·•]|\d+[.、)])\s*/, '')
+        .trim(),
+    )
+    .filter((line) => {
+      if (line.length < 6 || line.length > 28) return false;
+      // 问句、收尾标点、提纲标题、原理概括、口号鼓励一律不收。
+      if (/[？?]/.test(line)) return false;
+      if (/[：:。；;]$/.test(line)) return false;
+      if (BATCH_BLOCKLIST.some((word) => line.includes(word))) return false;
+      if (/(你|您)应该|你要|你得|你该|您该|建议你|你最好|可以先/.test(line)) return false;
+      if (
+        /(归纳|核心|逻辑|四层|三层|两层|关于|哪类|层面|维度|原则|本质|方法是|重点是|关键是|思路是|框架是|考试|提分|上岸|加油|逆袭)/.test(
+          line,
+        )
+      )
+        return false;
+      return true;
+    });
+  const unique = [...new Set(lines)];
+  return unique.length ? unique.slice(0, 15) : null;
+}
+
+/* ------------------------------------------------------------------
+ * 场景 2：把模糊情绪「理一理」
+ * ------------------------------------------------------------------ */
+
+/**
+ * 用大白话帮用户分辨此刻更像哪一种感受。
+ *
+ * 只做「理解自己」，不下诊断、不贴标签、不建议就医措辞；最终的判断权始终交给用户。
+ */
+const FEELING_GUARD = `你在陪一个备考的人把此刻的感受说清楚，不是诊断，也不是心理咨询。
+参考知乎上关于学生疲惫、内耗、拖延、完美主义、社交比较的通俗讨论，用大白话描述可能的状态。
+直接对「你」说话，不要用「他 / 这位同学 / 用户」这类第三人称。
+必须用「听起来更像……也可能是……」这类不确定的说法，给两三种可能，不要说死是哪一种。
+不要分点、不要编号、不要小标题、不要举例超过三种，写成连贯的 3–5 句口语。
+不要出现病症名、诊断词、药物、就医建议；不要贴「你是 XX 型人格」这种标签。
+不要给学习方法或计划，也不要反问一连串问题；最多留一句：到底是不是，由你自己来判断。`;
+
+/** 模型不可用时的本地兜底：只说「可能」，不命名成结论。 */
+export const FEELING_LOCAL_FALLBACK =
+  '听起来像是……心里同时有好几股劲在拉扯，说不清是哪一种。也可能是累了，也可能是在跟自己较劲，或者被别人的进度推着走。到底更像哪一种，你自己心里也许有一点数；不用急着现在就给它一个名字。';
+
+export async function generateFeelingName(text: string): Promise<string | null> {
+  if (!llmConfigured()) return null;
+  const raw = await requestReply(
+    [
+      { role: 'system', content: FEELING_GUARD },
+      {
+        role: 'user',
+        content: `他说：「${text}」\n请用 3–5 句大白话，帮他分辨这更像是哪几种感受，但不要下结论。`,
+      },
+    ],
+    { preferZhida: true },
+  );
+  if (!raw) return null;
+  const clean = raw
+    .replace(/^#+\s*/gm, '')
+    .replace(/\*\*/g, '')
+    // 模型偶尔仍会分点：去掉行首编号，再把换行并成一段，避免变成清单。
+    .replace(/^\s*(?:\d+[.、)]|[-*·•])\s*/gm, '')
+    .replace(/\n{2,}/g, '\n')
+    .replace(/\n/g, ' ')
+    .trim();
+  if (!clean || clean.length > 600) return null;
+  return clean;
+}
+
+/* ------------------------------------------------------------------
+ * 场景 6：随手 @ 一句，先接住
+ * ------------------------------------------------------------------ */
+
+/**
+ * 接住一句随手的吐槽或碎念。先回应，再视情况补一句「也有人这样」的泛化说法，
+ * 不声称是某位具体用户的原话，也不附链接（真实原声由界面另行标注）。
+ */
+const TOUCH_GUARD = `有人在备考间隙随手抛来一句吐槽或碎念，你是刘看山。
+先用一两句口语接住他，不要讲道理、不要建议、不要催、不要安慰口号。
+可以再补一句「也有人这样」的常见处境，但必须写成「有人……」「还有一些人……」这类泛化说法，
+不要声称是某位具体用户的原话，也不要附链接或编号。
+只输出 2–4 句，不要 Markdown，不要出现病症名或诊断词。`;
+
+export async function generateTouchReply(text: string): Promise<string | null> {
+  if (!llmConfigured()) return null;
+  const raw = await requestReply(
+    [
+      { role: 'system', content: TOUCH_GUARD },
+      { role: 'user', content: `他随口说：「${text}」\n请只回 2–4 句刘看山的口语，先接住。` },
+    ],
+    { preferZhida: true },
+  );
+  if (!raw) return null;
+  const clean = raw.replace(/^#+\s*/gm, '').replace(/\*\*/g, '').trim();
+  if (!clean || clean.length > 400) return null;
+  return clean;
+}
+
+/* ------------------------------------------------------------------
+ * 场景 3：累了，翻一页闲书
+ * ------------------------------------------------------------------ */
+
+/**
+ * 生成一小段轻内容：生活观察、自然、小故事，避开焦虑、内卷、成功学。
+ * 语气像闲书，不像教程，也不负责开导。
+ */
+const LIGHT_READING_GUARD = `你在写一小段可以让人歇一会儿的闲书文字，读者是备考累了的人。
+可以写生活里的小观察、窗外的天气、一只动物、一件很小的事，或者一个安静的小故事。
+只输出 120–220 字，纯叙述，不要标题、不要编号、不要 Markdown。
+不要写学习方法、不要提考试和分数、不要讲道理、不要鼓励、不要出现焦虑、内卷、逆袭、成功学。
+不要用「你」去指导读者，也不要给任何建议。`;
+
+export async function generateLightReading(): Promise<string | null> {
+  if (!llmConfigured()) return null;
+  const raw = await requestReply(
+    [
+      { role: 'system', content: LIGHT_READING_GUARD },
+      { role: 'user', content: '写一小段安静、没压力的闲书文字，120–220 字。' },
+    ],
+    { preferZhida: true },
+  );
+  if (!raw) return null;
+  const clean = raw.replace(/^#+\s*/gm, '').replace(/\*\*/g, '').trim();
+  if (!clean || clean.length > 420) return null;
+  return clean;
+}
+
+/* ------------------------------------------------------------------
+ * 场景 6：最近这些回音，有没有一条线
+ * ------------------------------------------------------------------ */
+
+/**
+ * 只陈述「最近常出现的情形」，不贴性格标签、不下结论、不诊断。
+ * 用户主动点才跑，攒不够条数时界面自己会挡。
+ */
+const ECHO_THREAD_GUARD = `你在帮一个备考的人，看他自己写下的回音里有没有反复出现的情形。
+只说情形本身：一件事、一个反复出现的时刻、一种反复打转的念头。
+用「你」或者不用人称，不要用「他」「她」；不要解释原因（不要说因为、所以、这说明）。
+不要评价他的性格、不要用「你总是」「你容易」这类判断、不要诊断、不要给建议、不要说该怎么改。
+不要提到「分析了」「总结出」这类词，不要说这是心理分析。
+1–2 句，不超过 80 字，不要编号、不要小标题、不要 Markdown。`;
+
+export async function generateEchoThread(lines: string[]): Promise<string | null> {
+  if (!llmConfigured()) return null;
+  if (lines.length < 3) return null;
+  const raw = await requestReply(
+    [
+      { role: 'system', content: ECHO_THREAD_GUARD },
+      {
+        role: 'user',
+        content: `他自己写下的回音（越靠后越晚）：\n${lines
+          .slice(-12)
+          .map((line) => `- ${line}`)
+          .join('\n')}\n\n这些里面，有没有反复出现的情形？用 1–2 句说出来。`,
+      },
+    ],
+    { preferZhida: true },
+  );
+  if (!raw) return null;
+  const clean = raw
+    .replace(/^#+\s*/gm, '')
+    .replace(/\*\*/g, '')
+    .replace(/^\s*(?:[-*·•]|\d+[.、)])\s*/gm, '')
+    .trim();
+  if (!clean || clean.length > 100) return null;
+  if (/(你总是|你容易|性格|人格|焦虑症|抑郁|诊断|建议你|应该要)/.test(clean)) return null;
+  // 第三人称和因果演绎都会滑向「替你分析」，一律退回本地版。
+  if (/((^|[，。；、])他)|她|归因|因为|所以|这说明|意味着/.test(clean)) return null;
+  return clean;
+}
+
+/* ------------------------------------------------------------------
+ * 场景 4：这一周怎么走过来的
+ * ------------------------------------------------------------------ */
+
+/**
+ * 把这一周的实际安排与回音交给直答，串成几句回顾。
+ *
+ * 只描述发生过什么：走了哪几段、哪格留白、哪件没走。
+ * 不打分、不比较、不预测下周，也不总结「你是什么样的人」。
+ */
+const WEEK_REVIEW_GUARD = `你在陪一个备考的人，把这一周走过来的样子轻轻复述一遍。
+只根据给到的事实说话：哪几天排了什么、哪些做完了、哪格是留白、哪件没走成。
+不要打分、不要评判效率、不要比较进度、不要提下周该做什么，也不要总结他的性格或状态。
+不要建议、不要鼓励口号、不要「加油、上岸、提分」这类词。
+用第二人称或无人称，3–5 句，每句不超过 40 字，不要编号、不要小标题、不要 Markdown。`;
+
+export interface WeekReviewInput {
+  /** 这一周实际排上去的事：文字 + 状态。 */
+  items: Array<{ day: string; text: string; status: string }>;
+  /** 这一周用户自己确认过的回音。 */
+  echoes: string[];
+  /** 这周留白有没有被用上。 */
+  bufferUsed: boolean;
+}
+
+export async function generateWeekReview(input: WeekReviewInput): Promise<string | null> {
+  if (!llmConfigured()) return null;
+  if (!input.items.length && !input.echoes.length) return null;
+
+  const itemLines = input.items
+    .slice(0, 12)
+    .map((item) => `- ${item.day}：${item.text}（${item.status}）`)
+    .join('\n');
+  const echoLines = input.echoes
+    .slice(0, 8)
+    .map((line) => `- ${line}`)
+    .join('\n');
+
+  const raw = await requestReply(
+    [
+      { role: 'system', content: WEEK_REVIEW_GUARD },
+      {
+        role: 'user',
+        content: [
+          itemLines ? `这一周的安排：\n${itemLines}` : '这一周没有排具体的事。',
+          echoLines ? `这一周他自己写下的回音：\n${echoLines}` : '',
+          input.bufferUsed ? '这一周给生活留的那一格，他用上了。' : '',
+          '请把这一周复述成 3–5 句，不要评价。',
+        ]
+          .filter(Boolean)
+          .join('\n\n'),
+      },
+    ],
+    { preferZhida: true },
+  );
+  if (!raw) return null;
+
+  const lines = raw
+    .split(/\r?\n/)
+    .map((line) =>
+      line
+        .replace(/^#+\s*/, '')
+        .replace(/\*\*/g, '')
+        .replace(/^\s*(?:[-*·•]|\d+[.、)])\s*/, '')
+        .replace(/^["「『]|["」』]$/g, '')
+        .trim(),
+    )
+    .filter((line) => {
+      if (line.length < 6 || line.length > 46) return false;
+      if (/(加油|上岸|提分|逆袭|效率|应该|必须|建议你|下周要)/.test(line)) return false;
+      return true;
+    });
+
+  const unique = [...new Set(lines)];
+  return unique.length >= 2 ? unique.slice(0, 5).join('\n') : null;
+}
+
+/* ------------------------------------------------------------------
+ * 场景 5：把一大段碎念捋成几句
+ * ------------------------------------------------------------------ */
+
+/**
+ * 碎念整理：只压缩、不改立场、不加新事实。
+ * 输出仍由用户自己看一遍再决定发不发，所以这里不写「建议」也不补安慰。
+ */
+const TIDY_GUARD = `把一段口语碎念整理成 2–3 句第一人称的话。
+必须保留原意、具体的人和事、时间地点；不要加原文没有的事实。
+不要安慰、不要建议、不要评价、不要总结成道理，也不要改掉原来的口气。
+不要编号、不要引号、不要 Markdown、不要解释你做了什么。
+只输出整理后的这几句，句末用句号。`;
+
+export async function tidyFragment(text: string): Promise<string | null> {
+  if (!llmConfigured()) return null;
+  const trimmed = text.trim();
+  if (trimmed.length < 24) return null;
+  const raw = await requestReply(
+    [
+      { role: 'system', content: TIDY_GUARD },
+      { role: 'user', content: `原话（可能很乱）：\n${trimmed.slice(0, 600)}` },
+    ],
+    { preferZhida: true },
+  );
+  if (!raw) return null;
+  const clean = raw
+    .replace(/^#+\s*/gm, '')
+    .replace(/\*\*/g, '')
+    .replace(/^\s*(?:[-*·•]|\d+[.、)])\s*/gm, '')
+    .trim();
+  if (!clean || clean.length > 300) return null;
+  return clean;
+}
+

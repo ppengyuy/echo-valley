@@ -202,23 +202,11 @@ export function SettingsModal({
           </button>
         </section>
 
-        <section className="settings-block">
-          <h3>本期范围</h3>
-          <p className="settings-note">
-            这一版只做 P0：本地珍藏、三个空间、静一下心工具箱、设置与安全页。
-          </p>
-          <ul className="settings-list is-scope">
-            <li className="is-in">P0 · 山间小路、回音谷、静一下心、本地珍藏与备份、安全与帮助</li>
-            <li className="is-out">范围外（保留可体验，未纳入本期验收）：对话陪伴、溪边的石子、音乐、双线复盘、计划导出</li>
-            <li className="is-out">本期不做：溯回山谷、时间段双线复盘、多套计划管理、回音自定义标签、复习闪卡</li>
-          </ul>
-        </section>
-
         {onReplayTour ? (
           <section className="settings-block">
             <h3>新手引导</h3>
             <p className="settings-note">
-              第一次打开时的那几步导览，随时可以再看一遍：三条入口、写一句的地方、山间小路、静一下心、回音列表与设置。
+              第一次打开时的简短导览，随时可以再看一遍：写一句话、山间小路、静一下心。
             </p>
             <button
               type="button"

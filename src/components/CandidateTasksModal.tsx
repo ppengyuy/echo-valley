@@ -6,6 +6,7 @@ import {
   type CandidateStage,
 } from '../agent/candidates';
 import { COPY } from '../copy';
+import { CandidateReferences } from './CandidateReferences';
 import { Fox } from './Fox';
 import { Modal } from './Modal';
 import { PebbleIcon } from './PebbleIcon';
@@ -84,6 +85,14 @@ export function CandidateTasksModal({
   const nextBatch = () => {
     if (loading) return;
     setBatch((value) => value + 1);
+  };
+
+  /** 先挑一件最小的：只选最短的一条，不替用户多选。 */
+  const takeSmallest = () => {
+    const items = (result?.items ?? []).filter((item) => !checked.includes(item));
+    if (!items.length) return;
+    const smallest = [...items].sort((a, b) => a.length - b.length)[0];
+    setChecked((current) => [...current, smallest]);
   };
 
   const confirm = () => {
@@ -193,10 +202,21 @@ export function CandidateTasksModal({
             <button type="button" className="text-button small" disabled={loading} onClick={nextBatch}>
               {loading ? COPY.candidate.nextLoading : COPY.candidate.next}
             </button>
+            <button
+              type="button"
+              className="text-button small"
+              disabled={loading || batchItems.length === 0}
+              title={COPY.candidate.smallestNote}
+              onClick={takeSmallest}
+            >
+              {COPY.candidate.smallest}
+            </button>
             {result.exhausted ? (
               <span className="candidate-exhausted">{COPY.candidate.exhausted}</span>
             ) : null}
           </div>
+
+          <CandidateReferences references={result.references} />
 
           <p className="candidate-note">{COPY.candidate.note}</p>
         </>

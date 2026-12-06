@@ -162,7 +162,11 @@ function readSessionEchoes(): Echo[] {
 function readSessionPlan(): Plan | null {
   try {
     const raw = sessionStorage.getItem(SESSION_PLAN_KEY);
-    return raw ? (JSON.parse(raw) as Plan) : null;
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Plan | null;
+    // 会话快照可能是写到一半的旧结构：没有 items 的计划进了界面就是白屏。
+    if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.items)) return null;
+    return parsed;
   } catch {
     return null;
   }

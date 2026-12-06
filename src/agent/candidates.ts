@@ -9,6 +9,7 @@
  *   不写进计划、不进导出，也不根据考试时间或计划进度替用户推断。
  */
 import { llmConfigured, generateCandidateText } from './llm';
+import { pickReferenceQuotes, type Quote } from '../data/echoQuotes';
 
 /** 用户自己点选的阶段；'all' 表示不分阶段，是默认值。 */
 export type CandidateStage = 'all' | 'base' | 'build' | 'sprint';
@@ -27,6 +28,8 @@ export interface CandidateResult {
   degraded: boolean;
   /** 本地池里这个阶段的条目已经全给过了；UI 用它显示「差不多都在这里了」。 */
   exhausted: boolean;
+  /** 这一批真正参考过的知乎真实处境；本地兜底时为空。 */
+  references?: Quote[];
 }
 
 type StagePool = Record<Exclude<CandidateStage, 'all'>, string[]>;
@@ -378,12 +381,15 @@ export async function generateCandidates(
 ): Promise<CandidateResult> {
   const stage = opts.stage ?? 'all';
   const exclude = new Set((opts.exclude ?? []).map((item) => item.trim()).filter(Boolean));
+  /** 无论模型成不成，都先选好这批要参考的真实处境；失败时只是不展示。 */
+  const references = pickReferenceQuotes(goal, 3);
 
   if (llmConfigured()) {
     try {
       const raw = await generateCandidateText(goal, {
         stage,
         exclude: Array.from(exclude),
+        references,
       });
       if (raw) {
         // 模型也可能重复给已出现过的条目，这里再去一次重。
@@ -394,6 +400,7 @@ export async function generateCandidates(
             source: 'zhida',
             degraded: false,
             exhausted: false,
+            references,
           };
         }
       }

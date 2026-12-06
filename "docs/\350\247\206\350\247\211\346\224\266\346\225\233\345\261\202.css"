@@ -1,0 +1,313 @@
+/* ============================================================
+   视觉收敛层（只改观感，不改 DOM / 业务逻辑 / 交互）
+   必改：字阶、灰度层级、间距、圆角、阴影、状态、动效、响应式
+   可选：末尾注释块，按现场观感决定是否启用
+   ============================================================ */
+
+/* 必改 1：统一设计令牌 */
+:root {
+  --ui-fs-l1: 24px;
+  --ui-fs-l2: 20px;
+  --ui-fs-l3: 14px;
+  --ui-fs-l4: 12px;
+  --ui-lh: 1.65;
+  --ui-space-1: 4px;
+  --ui-space-2: 8px;
+  --ui-space-3: 12px;
+  --ui-space-4: 16px;
+  --ui-space-5: 24px;
+  --ui-radius: 16px;
+  --ui-radius-sm: 10px;
+  --ui-shadow: 0 6px 20px -12px rgba(48, 64, 53, 0.18);
+  --ui-stroke: rgba(72, 94, 78, 0.14);
+  --ui-dur: 200ms;
+  --ui-ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+
+  --glass-radius: var(--ui-radius);
+  --radius-panel: var(--ui-radius);
+  --shadow-deep: rgba(48, 64, 53, 0.12);
+}
+
+/* 必改 2：所有季节共用一套中性色，正文不再靠 opacity 变淡 */
+body[data-season] {
+  --ink: #333b35;
+  --ink-soft: #4d574f;
+  --ink-faint: #626c64;
+  --line: rgba(72, 94, 78, 0.14);
+  --line-strong: rgba(72, 94, 78, 0.22);
+}
+
+body {
+  font-size: var(--ui-fs-l3);
+  line-height: var(--ui-lh);
+}
+
+/* 必改 3：四级字阶。层级靠字号/字重/明度，不靠加粗+放大+变色堆 */
+h1,
+h2,
+h3 {
+  font-weight: 600;
+}
+
+.brand-text h1 {
+  font-size: var(--ui-fs-l1);
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: 0.01em;
+}
+
+.panel-head h2,
+.calm-head h2,
+.modal-head h2 {
+  font-family: var(--font-sans);
+  font-size: var(--ui-fs-l2);
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0.01em;
+}
+
+.bubble.assistant,
+.bubble.user,
+.message-text,
+.dialog-text,
+.ex-lead {
+  font-size: var(--ui-fs-l3);
+  font-weight: 400;
+  line-height: var(--ui-lh);
+}
+
+.eyebrow,
+.season-line,
+.path-meta,
+.footprint,
+.path-footer,
+.composer-hint,
+.app-foot,
+.app-foot-note,
+.music-eyebrow,
+.capacity-text,
+.week-footnote,
+.node-note,
+.editor-hint,
+.more-item-desc,
+.export-desc,
+.export-small,
+.field-hint,
+.settings-note,
+.boundary,
+.boundary-note,
+.rehearsal-link,
+.ex-note {
+  font-size: var(--ui-fs-l4);
+  line-height: 1.5;
+  font-weight: 400;
+  color: var(--ink-faint);
+  opacity: 1;
+}
+
+.eyebrow {
+  letter-spacing: 0.12em;
+}
+
+.echo-empty-line,
+.companion-empty,
+.empty-state {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--ink-faint);
+}
+
+/* 必改 4：统一圆角。卡片 16px，按钮/输入框/标签 10px */
+.button,
+.icon-button,
+.more-tools > summary,
+.season-model-button,
+.chip,
+.quiet-chip,
+.export-option,
+.node-preview,
+.editor-input,
+textarea,
+input,
+select {
+  border-radius: var(--ui-radius-sm);
+}
+
+/* 必改 5：统一间距刻度。主区间距 24px，卡片内部 16px */
+.app {
+  gap: var(--ui-space-5);
+  padding: 20px clamp(18px, 3vw, 40px) 14px;
+}
+
+.topbar {
+  gap: var(--ui-space-4);
+  padding-bottom: var(--ui-space-3);
+}
+
+.side-nav {
+  gap: var(--ui-space-1);
+  padding: var(--ui-space-3);
+}
+
+.panel-head {
+  gap: var(--ui-space-3);
+  margin-bottom: var(--ui-space-5);
+}
+
+.valley-head {
+  padding: 0 var(--ui-space-5);
+}
+
+.path-panel,
+.valley-panel,
+.calm-panel {
+  padding: var(--ui-space-5);
+}
+
+/* 必改 6：阴影变浅，只保留一层柔光 + 一条细描边 */
+.panel {
+  border: 1px solid var(--ui-stroke);
+  border-radius: var(--ui-radius);
+  box-shadow: var(--ui-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(14px) saturate(1.05);
+  -webkit-backdrop-filter: blur(14px) saturate(1.05);
+}
+
+.node-detail,
+.echo-row,
+.item-editor,
+.ghost-plan,
+.offer-card,
+.export-option,
+.editor-idea-box,
+.music-panel,
+.path-map,
+.node-preview {
+  border: 1px solid var(--ui-stroke);
+  border-radius: var(--ui-radius);
+  box-shadow: var(--ui-shadow);
+}
+
+/* 必改 7：状态反馈统一。hover 只做微位移，focus 用主色描边 */
+.button,
+.icon-button,
+.chip,
+.quiet-chip,
+.text-button,
+.more-tools > summary,
+.season-model-button {
+  transition:
+    background-color var(--ui-dur) var(--ui-ease),
+    color var(--ui-dur) var(--ui-ease),
+    border-color var(--ui-dur) var(--ui-ease),
+    transform var(--ui-dur) var(--ui-ease);
+}
+
+.button:hover:not(:disabled),
+.icon-button:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+[aria-busy="true"],
+.is-loading {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.danger-quiet,
+.error-text {
+  color: #8a6a62;
+}
+
+/* 必改 8：栅格对齐 + 响应式。文字不溢出，窄屏收紧留白 */
+img,
+svg {
+  max-width: 100%;
+}
+
+.bubble,
+.panel,
+.modal-body,
+.message-text {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 980px) {
+  .app {
+    padding: 14px 14px 10px;
+  }
+
+  .topbar {
+    gap: 10px;
+    padding-bottom: 10px;
+  }
+
+  .path-panel,
+  .valley-panel,
+  .calm-panel {
+    padding: 18px;
+  }
+
+  .valley-mascot {
+    width: 112px;
+    height: 112px;
+    margin-top: -6px;
+  }
+}
+
+@media (max-width: 560px) {
+  .app {
+    padding: 10px 10px 8px;
+  }
+
+  .panel-head h2 {
+    font-size: 19px;
+  }
+
+  .bubble.assistant,
+  .bubble.user,
+  .message-text {
+    font-size: 14px;
+  }
+
+  .top-actions {
+    gap: 4px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ---------- 山谷标题区：狐狸不撑高文字，标题与入口自然贴近 ---------- */
+.valley-head {
+  margin-bottom: var(--ui-space-2);
+}
+
+.valley-mascot {
+  position: absolute;
+  top: -8px;
+  right: var(--ui-space-5);
+  margin: 0;
+}
+
+.entry-nav {
+  padding-top: var(--ui-space-2);
+}
+
+/* 可选优化：确认现场观感后再取消注释
+.app::after { opacity: .35; }                          // 更淡的底纹
+.panel { backdrop-filter: none; background: var(--panel-strong); } // 更低廉感的实底
+.button.primary { background: transparent; border-color: var(--accent); color: var(--accent-deep); } // 主按钮改描边
+.eyebrow { letter-spacing: .18em; }                    // 更接近原设计的轻奢字距
+*/

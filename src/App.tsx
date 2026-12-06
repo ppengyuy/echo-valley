@@ -1,9 +1,11 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { COPY, CSV_USAGE_TXT, FOOTER_SHORT } from './copy';
 import { respond } from './agent/engine';
 import { findRelated } from './agent/relate';
+import { pickSimilar } from './agent/recall';
 import { generateWithLlm, llmConfigured } from './agent/llm';
-import { demoEchoes, demoPlan } from './data/demo';
+import { consumeOAuthCallback } from './agent/zhihuOpen';
+import { demoEchoes, demoPlan, demoStones } from './data/demo';
 import { syncSummaries } from './plan/edit';
 import { buildCsv } from './export/csv';
 import { buildExcel } from './export/excel';
@@ -13,6 +15,7 @@ import { buildPlanText } from './export/textPlan';
 import { useValley } from './store';
 import type { Echo, EchoOffer, MirrorStage, Plan, PlanItem, Stone, WeatherKind } from './types';
 import { fileStamp, uid } from './utils/date';
+import { addDays, isoDate } from './utils/date';
 import { echoTimeLabel } from './utils/date';
 import { ackNotice, applyBackup, buildBackup, hasAckedNotice, hasSeenTour, markTourSeen, parseBackup } from './persist';
 import { DRAFT_PREFIX, type ExerciseDef } from './exercises';
@@ -28,6 +31,7 @@ import { Sky } from './components/Sky';
 import { Toasts } from './components/Toasts';
 import { ValleyPanel } from './components/ValleyPanel';
 import type { QuietMode } from './components/QuietCompanion';
+import type { CompanionMode } from './components/CompanionModal';
 import { Ambience } from './components/Ambience';
 import { FALLBACKS } from './data/fallbacks';
 import { detectFallback } from './data/fallbacks';
@@ -39,6 +43,9 @@ import { setUserReduced } from './motion/gate';
  * 免得微信弱网下一上来先下完整个应用。
  */
 const CalmPanel = lazy(() => import('./components/CalmPanel').then((m) => ({ default: m.CalmPanel })));
+const StoneGather = lazy(() =>
+  import('./components/StoneGather').then((m) => ({ default: m.StoneGather })),
+);
 const CompareView = lazy(() => import('./components/CompareView').then((m) => ({ default: m.CompareView })));
 const EchoModal = lazy(() => import('./components/EchoModal').then((m) => ({ default: m.EchoModal })));
 const ExerciseModal = lazy(() => import('./components/ExerciseModal').then((m) => ({ default: m.ExerciseModal })));
@@ -46,6 +53,11 @@ const ModelSettingsModal = lazy(() =>
   import('./components/ModelSettingsModal').then((m) => ({ default: m.ModelSettingsModal })),
 );
 const PickStoneModal = lazy(() => import('./components/PickStoneModal').then((m) => ({ default: m.PickStoneModal })));
+const WeekReview = lazy(() => import('./components/WeekReview').then((m) => ({ default: m.WeekReview })));
+const EchoThread = lazy(() => import('./components/EchoThread').then((m) => ({ default: m.EchoThread })));
+const CompanionModal = lazy(() =>
+  import('./components/CompanionModal').then((m) => ({ default: m.CompanionModal })),
+);
 const PlanWizard = lazy(() => import('./components/PlanWizard').then((m) => ({ default: m.PlanWizard })));
 const SafetyModal = lazy(() => import('./components/SafetyModal').then((m) => ({ default: m.SafetyModal })));
 const SettingsModal = lazy(() => import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal })));
@@ -71,7 +83,7 @@ export default function App() {
   const [tab, setTab] = useState<'talk' | 'echoes'>('talk');
   const [echoView, setEchoView] = useState<'active' | 'archive'>('active');
   const [echoSection, setEchoSection] = useState<EchoSection>('echoes');
-  const [mobileView, setMobileView] = useState<'valley' | 'path' | 'calm'>('valley');
+  const [mobileView, setMobileView] = useState<'valley' | 'path' | 'calm' | 'gather'>('valley');
   /** 练习弹窗、设置页、安全页、练习带过来的回音草稿。 */
   const [exercise, setExercise] = useState<ExerciseDef | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -110,11 +122,43 @@ export default function App() {
     source: '',
   });
   const [justPickedId, setJustPickedId] = useState<string | null>(null);
+  /** 从输入框点过来的石子：让溪滩直接展开它那一页。 */
+  const [stoneFocus, setStoneFocus] = useState<string | null>(null);
+  const [weekReviewOpen, setWeekReviewOpen] = useState(false);
+  const [echoThreadOpen, setEchoThreadOpen] = useState(false);
   const [stoneDraft, setStoneDraft] = useState<{ text: string; key: number } | null>(null);
+  // 山谷帮手：找同类 / 理一理 / 随手接一句
+  const [companion, setCompanion] = useState<{ mode: CompanionMode; text: string } | null>(null);
+  /** 是否允许模型参考用户自己保存过的回音；默认开，用户可随时关掉。 */
+  const [rememberMe, setRememberMe] = useState(true);
+  const rememberRef = useRef(true);
   const [weatherKind, setWeatherKind] = useState<WeatherKind | null>(
     () => [...state.messages].reverse().find((message) => message.weather)?.weather?.kind ?? null,
   );
   const skyIdle = useIdle(20000);
+
+  /** 这几天有考试：只切语气，不新增任何动作。 */
+  const examSoon = useMemo(() => {
+    if (!state.plan) return false;
+    const today = isoDate(new Date());
+    const limit = isoDate(addDays(new Date(), 7));
+    return state.plan.items.some((item) => {
+      const text = `${item.arrangement ?? ''}${item.direction ?? ''}`;
+      return /考试|模考|模拟考|真题|复试/.test(text) && item.start_date >= today && item.start_date <= limit;
+    });
+  }, [state.plan]);
+  const examSoonRef = useRef(false);
+  examSoonRef.current = examSoon;
+
+  /** 好几天没开口：溪边安静放一颗旧石子，点才展开，不推送也不催。 */
+  const returnStone = useMemo(() => {
+    if (!state.stones.length) return null;
+    // 已经开口说过话，就不再递旧石子：回访只在安静打开山谷时出现。
+    if (state.messages.length > 1) return null;
+    const last = state.echoes.reduce((max, echo) => Math.max(max, echo.createdAt), 0);
+    if (last && Date.now() - last < 3 * 24 * 60 * 60 * 1000) return null;
+    return [...state.stones].sort((a, b) => a.saved_at - b.saved_at)[0] ?? null;
+  }, [state.echoes, state.messages.length, state.stones]);
 
   const rippleTimer = useRef<number | null>(null);
   const justSavedTimer = useRef<number | null>(null);
@@ -129,6 +173,18 @@ export default function App() {
   useEffect(() => {
     stateRef.current = state;
   }, [state]);
+
+  // 从知乎授权页回来时带 authorization_code：换成 token 后清掉地址栏参数。
+  // 本地预览地址一般走不通这条路，换不到就当没连过。
+  useEffect(() => {
+    void consumeOAuthCallback().then((ok) => {
+      if (ok) setMobileView('gather');
+    });
+  }, []);
+
+  useEffect(() => {
+    rememberRef.current = rememberMe;
+  }, [rememberMe]);
 
   useEffect(() => {
     setUserReduced(state.reducedMotion);
@@ -151,6 +207,7 @@ export default function App() {
     if (state.echoes.length > 0 || state.plan) return;
     seededRef.current = true;
     demoEchoes().forEach((echo) => dispatch({ type: 'ADD_ECHO', echo }));
+    demoStones().forEach((stone) => dispatch({ type: 'ADD_STONE', stone }));
     dispatch({ type: 'SET_PLAN', plan: demoPlan() });
   }, [dispatch, state.echoes.length, state.plan, state.hydrated]);
 
@@ -221,7 +278,8 @@ export default function App() {
   /** 从任意入口（对话确认 / 节点独白）保存一条回音；只存原话与时间。 */
   const saveEchoText = useCallback(
     (text: string, mirror = false) => {
-      const trimmed = text.trim();
+      // 编辑框上限 300 字：入口统一按这个长度收，避免存进去以后编辑不了。
+      const trimmed = text.trim().slice(0, 300);
       if (!trimmed) return false;
       const activeCount = stateRef.current.echoes.filter((echo) => !echo.archived).length;
       if (activeCount >= 10) {
@@ -413,6 +471,14 @@ export default function App() {
     setPickStoneOpen(true);
   }, []);
 
+  /** 输入框里递过来的一颗旧石子：切到溪滩并直接打开它那一页。 */
+  const openStoneById = useCallback((id: string) => {
+    setMobileView('valley');
+    setTab('echoes');
+    setEchoSection('stones');
+    setStoneFocus(id);
+  }, []);
+
   /** 放进水里：石子原文绝不进回音，只存用户自己写的那段，带极淡来源标记。 */
   const stoneIntoWater = useCallback(
     (stone: Stone, written: string) => {
@@ -432,7 +498,8 @@ export default function App() {
         });
         return;
       }
-      const trimmed = value.slice(0, 120);
+      // 三个入口共用同一条上限：回音编辑框是 300 字，这里截到 120 会把用户后半句吞掉。
+      const trimmed = value.slice(0, 300);
       const activeCount = stateRef.current.echoes.filter((echo) => !echo.archived).length;
       if (activeCount >= 10) {
         notify(COPY.toasts.echoFull);
@@ -468,7 +535,9 @@ export default function App() {
         setPlanOpen(true);
         return;
       }
-      setStoneDraft({ text: stone.text, key: Date.now() + Math.random() });
+      // 方法类石子若已有直答拆出的小动作，垫到路上先用那条动作；否则用原文。
+      const draftText = stone.steps?.[0]?.trim() || stone.text;
+      setStoneDraft({ text: draftText, key: Date.now() + Math.random() });
       setMobileView('path');
     },
     [notify],
@@ -506,7 +575,21 @@ export default function App() {
           let reply = output.reply;
           const activeEchoes = current.echoes.filter((echo) => !echo.archived).length;
           if (llmConfigured() && output.allowLlm && activeEchoes < 10) {
-            const generated = await generateWithLlm(current.messages, text);
+            // 「让山谷记得我」只在用户主动打开时，才把已保存的回音带进这次对话。
+            // 挑的是和这句话最接近的 1–2 条，而不是最近几条：接得上就够了，不翻旧账。
+            const saved = current.echoes.filter((echo) => !echo.archived);
+            const memories = rememberRef.current
+              ? (() => {
+                  const near = pickSimilar(text, saved, (echo) => echo.text, 2, 0.16);
+                  const picked = near.length
+                    ? near
+                    : saved.slice(-2); // 对不上任何一条时，只带最近两句，保持连贯
+                  return picked.map((echo) => echo.text);
+                })()
+              : [];
+            const generated = await generateWithLlm(current.messages, text, memories, {
+              examSoon: examSoonRef.current,
+            });
             if (generated) reply = generated;
           }
 
@@ -605,6 +688,19 @@ export default function App() {
   const silentKeep = useCallback(() => {
     dispatch({ type: 'CLEAR_OFFER' });
   }, [dispatch]);
+
+  /** 打开山谷帮手：用这条用户消息当上下文。 */
+  const openCompanion = useCallback((mode: CompanionMode, text: string) => {
+    setCompanion({ mode, text });
+  }, []);
+
+  const toggleRemember = useCallback(() => {
+    setRememberMe((value) => {
+      const next = !value;
+      notify(next ? COPY.memory.on : COPY.memory.off);
+      return next;
+    });
+  }, [notify]);
 
   const requestReplyForOffer = useCallback(() => {
     const offer = stateRef.current.offer;
@@ -908,6 +1004,13 @@ export default function App() {
     setMobileView('calm');
   };
 
+  /** 进「捡到一句话」：和静一下心并列的一级去处。 */
+  const openGather = () => {
+    setQuietMode('off');
+    setQuietPanelOpen(false);
+    setMobileView('gather');
+  };
+
   useEffect(() => {
     if (!state.hydrated) return;
     if (firstRunOpen) return;
@@ -926,72 +1029,39 @@ export default function App() {
   const tourSteps: TourStep[] = [
     {
       id: 'welcome',
-      title: '这是回音谷，先花一分钟认一下',
-      body: '三个空间：回音谷（把话放下）、山间小路（把学习排进这一周）、静一下心（九个练习）。它不做心理咨询，也不解题，只陪着你。',
-      hint: '引导只有这一次，跳过也没关系。',
+      title: '回音谷，一分钟认识这里',
+      body: '左侧是主要去处：山谷在听写话、山间小路排这一周、静一下心做练习。它不解题、不做心理咨询，只陪你把节奏慢下来。',
+      hint: '随时能在设置里重看这个引导。',
       enter: () => {
         setMobileView('valley');
         setTab('talk');
       },
-    },
-    {
-      id: 'entries',
-      title: '三条入口，挑最轻的那一条',
-      target: '.entry-nav',
-      body: '「向山谷倾诉」是打字聊；「梳理山间行程」打开标路向导；「聆听回音」翻看以前留下来的句子。',
     },
     {
       id: 'composer',
-      title: '想说话，就写在这里',
-      target: '.composer',
-      body: 'Enter 说给刘看山，Shift + Enter 换行。勾上「只想留一句话，不用回应」，它就只收下，不追问。',
+      title: '想说话，写在这里',
+      target: '.composer-box',
+      body: 'Enter 交给刘看山，Shift + Enter 换行。勾上「只想留一句话，不用回应」，它就只收下、不追问。不想开口时，旁边的「今天不想说话」还有别的走法。',
       hint: '没想好也可以先空着，山谷不催。',
     },
     {
-      id: 'quiet',
-      title: '不想开口，也有别的入口',
-      target: '.quiet-chip',
-      body: '点「今天不想说话」：陪你坐一会儿、放一点山谷的声音，或者借一句别人的话。',
-    },
-    {
       id: 'path',
-      title: '山间小路：把想推进的事排进这一周',
+      title: '山间小路：排这一周',
       target: '.path-panel .panel-head',
       enter: () => setMobileView('path'),
-      body: '点右上「重新标一遍」走一遍向导：想去哪、大概多久、这周先动哪一件。排好的卡片可以直接拖到别的日子。',
+      body: '点「重新标一遍」走一遍向导：想去哪、大概多久、这周先动哪一件。排好的卡片可以拖到别的日子。',
     },
     {
       id: 'calm',
-      title: '静一下心：九个练习，随手挑一个',
+      title: '静一下心：九个很小的练习',
       target: '.calm-panel .calm-head',
       enter: () => setMobileView('calm'),
-      body: '呼吸、身体扫描、舒尔特方格……每一个都写明时长和「做到哪里就可以停」，不满意随时退出。',
-    },
-    {
-      id: 'echoes',
-      title: '留下来的句子，都在这儿',
-      target: '.echo-view .echo-toolbar',
-      enter: () => {
-        setMobileView('valley');
-        setTab('echoes');
-      },
-      body: '可以搜索、置顶（最多三条）、归档，或者让某一条彻底消散。没点「确认存入山谷」的话，什么都不会留下。',
-    },
-    {
-      id: 'settings',
-      title: '最后，看一眼「设置」',
-      target: '.quiet-tools',
-      enter: () => {
-        setMobileView('valley');
-        setTab('talk');
-      },
-      body: '里面能换存储方式（本地珍藏 / 会话模式）、导出 JSON 备份、清空山谷，也能「再看一遍这个引导」。',
-      hint: '内容只存在你这台电脑的浏览器里，不经过网络。',
+      body: '呼吸、身体扫描等，每个都写明时长和「做到哪里就可以停」，随时退出。',
     },
     {
       id: 'done',
       title: '从哪一步开始都行',
-      body: '先去回音谷写一句，还是先去山间小路排一件事，都不影响。准备好了就开始。',
+      body: '留下来的话在「回音与石子」里能翻看、置顶和归档；备份与清空在设置里。左侧导航随时切换，准备好了就开始。',
       enter: () => {
         setMobileView('valley');
         setTab('talk');
@@ -1015,11 +1085,17 @@ export default function App() {
           onReduced={(value) => dispatch({ type: 'SET_REDUCED', value })}
           onRehearsal={() => setRehearsalOpen(true)}
           onModelSettings={() => setModelSettingsOpen(true)}
-          onSettings={() => setSettingsOpen(true)}
-          onCalm={openCalm}
         />
 
-        <main className={`split ${mobileView === 'calm' ? 'calm-mode' : `mobile-${mobileView}`}`}>
+        <main
+          className={`split ${
+            mobileView === 'calm'
+              ? 'calm-mode'
+              : mobileView === 'gather'
+                ? 'gather-mode'
+                : `mobile-${mobileView}`
+          }`}
+        >
           <PathPanel
             plan={state.plan}
             onOpenWizard={openPlanner}
@@ -1030,11 +1106,13 @@ export default function App() {
               setExportOpen(true);
             }}
             onCompare={() => setCompareOpen(true)}
+            onOpenWeekReview={() => setWeekReviewOpen(true)}
             onTalkAbout={talkAbout}
             onSaveNote={(text) => saveEchoText(text)}
             onDragState={setFoxDragging}
             onItemMoved={() => setFoxWag((value) => value + 1)}
             className={mobileView === 'path' ? 'mobile-active' : ''}
+            active={mobileView === 'path'}
             stoneDraft={stoneDraft}
             onPickStone={(text) => openPickStone(text, state.plan?.goal ?? '知乎经验')}
           />
@@ -1091,12 +1169,20 @@ export default function App() {
             onStoneLetFlow={(stone) => setConfirm({ kind: 'stone-flow', stone })}
             onStoneReorder={(id, targetId) => dispatch({ type: 'REORDER_STONE', id, targetId })}
             onStoneTags={(id, tags) => dispatch({ type: 'UPDATE_STONE', id, patch: { tags } })}
+            onOpenStone={(id) => openStoneById(id)}
+            stoneFocus={stoneFocus}
+            onStoneFocusHandled={() => setStoneFocus(null)}
             relateHint={state.relateHint}
             onRelateListen={relateListen}
             onRelateSkip={relateSkip}
-            onPickStone={() => openPickStone()}
+            onHelper={openCompanion}
+            rememberMe={rememberMe}
+            onToggleRemember={toggleRemember}
             echoDraft={echoDraft}
             onEchoSave={saveEchoDraft}
+            onEchoThread={() => setEchoThreadOpen(true)}
+            examSoon={examSoon}
+            returnStone={returnStone}
             onEchoDiscard={discardEchoDraft}
             onQuietCalm={openCalm}
           />
@@ -1107,19 +1193,49 @@ export default function App() {
                 onOpenSafety={() => setSafetyOpen(true)}
                 onStart={(item) => setExercise(item)}
                 onBack={() => setMobileView('valley')}
+                mood={
+                  [...state.echoes].reverse().find((echo) => !echo.archived && echo.mood)?.mood ?? null
+                }
+              />
+            </Suspense>
+          ) : null}
+          {mobileView === 'gather' ? (
+            <Suspense fallback={null}>
+              <StoneGather
+                stones={state.stones}
+                mood={
+                  [...state.echoes].reverse().find((echo) => echo.mood)?.mood ?? null
+                }
+                onPick={(text, source) => openPickStone(text, source)}
+                onWrite={() => openPickStone()}
+                onOpenStones={() => {
+                  setMobileView('valley');
+                  setTab('echoes');
+                  setEchoSection('stones');
+                }}
+                onBack={() => setMobileView('valley')}
               />
             </Suspense>
           ) : null}
         </main>
 
-        <nav className="mobile-nav" aria-label="在山谷与小路的切换">
+        <nav className="side-nav mobile-nav" aria-label="主要去处">
           <button
             type="button"
-            className={mobileView === 'valley' ? 'is-on' : ''}
-            aria-pressed={mobileView === 'valley'}
-            onClick={() => setMobileView('valley')}
+            className={mobileView === 'valley' && tab === 'talk' ? 'is-on' : ''}
+            aria-pressed={mobileView === 'valley' && tab === 'talk'}
+            onClick={() => {
+              setMobileView('valley');
+              setTab('talk');
+            }}
           >
-            {COPY.valley}
+            <span className="side-nav-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H5l1.5-3A7.5 7.5 0 1 1 20 11.5Z" />
+                <path d="M8.5 11.5h.01M12 11.5h.01M15.5 11.5h.01" />
+              </svg>
+            </span>
+            <span className="side-nav-label">山谷在听</span>
           </button>
           <button
             type="button"
@@ -1127,7 +1243,47 @@ export default function App() {
             aria-pressed={mobileView === 'path'}
             onClick={() => setMobileView('path')}
           >
-            {COPY.path}
+            <span className="side-nav-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M4 18.5h4l3.5-6h4L20 6" />
+                <circle cx="4" cy="18.5" r="1.4" />
+                <circle cx="20" cy="6" r="1.4" />
+              </svg>
+            </span>
+            <span className="side-nav-label">山间小路</span>
+          </button>
+          <button
+            type="button"
+            className={`side-nav-echoes ${mobileView === 'valley' && tab === 'echoes' ? 'is-on' : ''}`}
+            aria-pressed={mobileView === 'valley' && tab === 'echoes'}
+            onClick={() => {
+              setMobileView('valley');
+              setTab('echoes');
+            }}
+          >
+            <span className="side-nav-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="9" cy="15" r="2.6" />
+                <circle cx="15.5" cy="9" r="2.6" />
+                <path d="M4 19.5h16" />
+              </svg>
+            </span>
+            <span className="side-nav-label">回音与石子</span>
+          </button>
+          <button
+            type="button"
+            className={mobileView === 'gather' ? 'is-on' : ''}
+            aria-pressed={mobileView === 'gather'}
+            onClick={openGather}
+          >
+            <span className="side-nav-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M7 8.5c0-2 2-3.6 4.6-3.6 2.4 0 4.4 1.4 4.4 3.3 0 1.6-1.3 2.4-3 2.9" />
+                <path d="M12.5 14.6c0 2-2 3.6-4.6 3.6-2.4 0-4.4-1.4-4.4-3.3 0-1.6 1.3-2.4 3-2.9" />
+                <path d="M15.6 17.8c1.9-.4 3.2-1.5 3.2-2.9 0-1.3-1-2.3-2.4-2.7" />
+              </svg>
+            </span>
+            <span className="side-nav-label">{COPY.stone.gatherNav}</span>
           </button>
           <button
             type="button"
@@ -1135,7 +1291,26 @@ export default function App() {
             aria-pressed={mobileView === 'calm'}
             onClick={openCalm}
           >
-            静一下心
+            <span className="side-nav-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="7" />
+                <circle cx="12" cy="12" r="2.6" />
+              </svg>
+            </span>
+            <span className="side-nav-label">静一下心</span>
+          </button>
+          <button
+            type="button"
+            className="side-nav-settings"
+            onClick={() => setSettingsOpen(true)}
+          >
+            <span className="side-nav-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="3.2" />
+                <path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1" />
+              </svg>
+            </span>
+            <span className="side-nav-label">设置</span>
           </button>
         </nav>
 
@@ -1175,6 +1350,33 @@ export default function App() {
         </Suspense>
       ) : null}
 
+      {weekReviewOpen ? (
+        <Suspense fallback={null}>
+          <WeekReview
+            open
+            plan={state.plan}
+            echoes={state.echoes}
+            onClose={() => setWeekReviewOpen(false)}
+            onSaveEcho={(text) => {
+              const ok = saveEchoText(text);
+              if (ok) {
+                setWeekReviewOpen(false);
+                setMobileView('valley');
+                setTab('echoes');
+                setEchoSection('echoes');
+              }
+              return ok;
+            }}
+          />
+        </Suspense>
+      ) : null}
+
+      {echoThreadOpen ? (
+        <Suspense fallback={null}>
+          <EchoThread open echoes={state.echoes} onClose={() => setEchoThreadOpen(false)} />
+        </Suspense>
+      ) : null}
+
       {pickStoneOpen ? (
         <Suspense fallback={null}>
           <PickStoneModal
@@ -1183,6 +1385,22 @@ export default function App() {
             presetSource={pickPreset.source}
             onClose={() => setPickStoneOpen(false)}
             onPick={pickStone}
+            stones={state.stones}
+            onSafety={() => {
+              setPickStoneOpen(false);
+              setSafetyOpen(true);
+            }}
+          />
+        </Suspense>
+      ) : null}
+
+      {companion ? (
+        <Suspense fallback={null}>
+          <CompanionModal
+            open
+            mode={companion.mode}
+            contextText={companion.text}
+            onClose={() => setCompanion(null)}
           />
         </Suspense>
       ) : null}

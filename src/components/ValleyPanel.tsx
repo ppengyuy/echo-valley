@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import type { RefObject } from 'react';
 import { COPY } from '../copy';
-import type { ChatMessage, Echo, EchoOffer, MirrorInvite, MirrorStage, Season, Stone, WeatherKind } from '../types';
+import type { ChatMessage, Echo, EchoOffer, MirrorInvite, MirrorStage, MoodKind, Season, Stone, WeatherKind } from '../types';
 import { ChatThread } from './ChatThread';
 import { Composer } from './Composer';
 import { EchoComposer, type EchoDraft } from './EchoComposer';
 import { EchoList, type EchoSection, type RelateHint } from './EchoList';
-import { Fox } from './Fox';
+import { LiuKanshan } from '../avatar/LiuKanshan';
 import { QuietCompanion, type QuietMode } from './QuietCompanion';
 import { RippleOverlay } from './RippleOverlay';
 import { useIdle } from '../utils/useIdle';
@@ -68,16 +68,30 @@ interface ValleyPanelProps {
   onStoneLetFlow: (stone: Stone) => void;
   onStoneReorder: (id: string, targetId: string) => void;
   onStoneTags: (id: string, tags: string[]) => void;
+  /** 输入时递一颗旧石子：在「回音与石子」里打开它。 */
+  onOpenStone?: (id: string) => void;
+  /** 要直接展开的那颗石子（从输入框点过来）。 */
+  stoneFocus?: string | null;
+  onStoneFocusHandled?: () => void;
   /** 新旧回音相近的提示；判定在上层完成。 */
   relateHint?: RelateHint | null;
   onRelateListen?: (hint: RelateHint) => void;
   onRelateSkip?: () => void;
-  /** 输入框上方「捡到一句话」轻入口。 */
-  onPickStone: () => void;
+  /** 两种「找一点帮助」：找同类 / 理一理。 */
+  onHelper?: (mode: 'similar' | 'name', text: string) => void;
+  /** 是否允许模型参考用户自己保存过的回音。 */
+  rememberMe?: boolean;
+  onToggleRemember?: () => void;
   /** 练习带过来的可编辑草稿；确认后才成为正式回音。 */
   echoDraft?: EchoDraft | null;
   onEchoSave?: (text: string) => boolean;
   onEchoDiscard?: () => void;
+  /** 看看最近这些回音里有没有反复出现的同一条线。 */
+  onEchoThread?: () => void;
+  /** 这几天有考试：语气放轻，不加码。 */
+  examSoon?: boolean;
+  /** 好几天没开口时，溪边安静放一颗旧石子；点才展开，不催。 */
+  returnStone?: Stone | null;
 }
 
 function FogPatch() {
@@ -203,15 +217,27 @@ export function ValleyPanel({
   onStoneLetFlow,
   onStoneReorder,
   onStoneTags,
+  onOpenStone,
+  stoneFocus = null,
+  onStoneFocusHandled,
   relateHint = null,
   onRelateListen,
   onRelateSkip,
-  onPickStone,
+  onHelper,
+  rememberMe = false,
+  onToggleRemember,
   echoDraft = null,
   onEchoSave,
   onEchoDiscard,
+  onEchoThread,
+  examSoon = false,
+  returnStone = null,
 }: ValleyPanelProps) {
   const activeCount = echoes.filter((echo) => !echo.archived).length;
+  const [returnOpen, setReturnOpen] = useState(false);
+  useEffect(() => {
+    if (!returnStone) setReturnOpen(false);
+  }, [returnStone?.id]);
   const idleDelay = new URLSearchParams(window.location.search).get('idle') === '1' ? 2500 : 120000;
   const idle = useIdle(idleDelay);
   const [hobbyNote, setHobbyNote] = useState(false);
@@ -219,6 +245,12 @@ export function ValleyPanel({
   // 「再问一次」：把旧消息填回输入框。nonce 保证连点同一条也能重新触发。
   const [reuse, setReuse] = useState<{ text: string; nonce: number } | null>(null);
   const reuseNonce = useRef(0);
+  // 回音页子视图：列表 / 单独的写回音页；写表单不再常驻列表上方。
+  const [echoPane, setEchoPane] = useState<'list' | 'compose'>('list');
+
+  useEffect(() => {
+    if (echoDraft) setEchoPane('compose');
+  }, [echoDraft]);
   const handleReuse = (text: string) => {
     reuseNonce.current += 1;
     setReuse({ text, nonce: reuseNonce.current });
@@ -230,6 +262,20 @@ export function ValleyPanel({
   const forceMist = new URLSearchParams(window.location.search).get('mist') === '1';
   const misty =
     forceMist || weatherKind === 'mist' || (weatherKind == null && lastWeather === 'mist');
+
+  // 形象档位只由当下天气轻轻带动：焦虑收拢、疲惫打盹、平稳呼吸、轻快抬头；
+  // 没有明确天气时保持自然站立，不替用户下判断，也不做惩罚式变灰。
+  const moodWeather = weatherKind ?? lastWeather;
+  const foxMood: MoodKind | undefined =
+    moodWeather === 'mist'
+      ? 'anxious'
+      : moodWeather === 'rain'
+        ? 'tired'
+        : moodWeather === 'breeze'
+          ? 'calm'
+          : moodWeather === 'clear'
+            ? 'good'
+            : undefined;
 
   useEffect(() => () => window.clearTimeout(hobbyTimer.current), []);
 
@@ -262,16 +308,21 @@ export function ValleyPanel({
             delay={60}
           />
           <span className="season-line">{COPY.seasonIntro[season]}</span>
+          {examSoon ? (
+            <span className="season-line exam-soon-line">这几天有考试，山谷说话会放轻一点，不加码。</span>
+          ) : null}
         </div>
 
         <div className="valley-mascot">
-          <Fox
+          <LiuKanshan
             className="valley-fox"
             nodKey={ripple?.key}
             wagKey={(ripple?.key ?? 0) + dragWagKey}
             tracking={tracking}
             dozing={idle}
             interactive
+            talking={typing}
+            mood={foxMood}
           />
           {idle ? (
             <button
@@ -321,6 +372,36 @@ export function ValleyPanel({
         <div className="tab-pane" key={tab}>
           {tab === 'talk' ? (
             <>
+              {returnStone && onOpenStone ? (
+                <div className={`return-stone ${returnOpen ? 'is-open' : ''}`}>
+                  {returnOpen ? (
+                    <>
+                      <p className="return-stone-text">{returnStone.text}</p>
+                      <div className="return-stone-actions">
+                        <button
+                          type="button"
+                          className="text-button small"
+                          onClick={() => onOpenStone(returnStone.id)}
+                        >
+                          去溪滩上看看它
+                        </button>
+                        <button
+                          type="button"
+                          className="text-button small"
+                          onClick={() => setReturnOpen(false)}
+                        >
+                          先收起来
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <button type="button" className="return-stone-toggle" onClick={() => setReturnOpen(true)}>
+                      <span className="return-stone-dot" aria-hidden="true" />
+                      溪边安静放着一颗你以前的石子，想看再看
+                    </button>
+                  )}
+                </div>
+              ) : null}
               <ChatThread
                 messages={messages}
                 offer={offer}
@@ -334,6 +415,7 @@ export function ValleyPanel({
                 onAcceptMirror={onAcceptMirror}
                 onDeclineMirror={onDeclineMirror}
                 onReuse={handleReuse}
+                onHelper={onHelper}
               />
               <Composer
                 onSend={onSend}
@@ -348,8 +430,11 @@ export function ValleyPanel({
                   onQuietMode('off');
                   onQuietPanelOpen(!quietPanelOpen);
                 }}
-                onPickStone={onPickStone}
+                rememberMe={rememberMe}
+                onToggleRemember={onToggleRemember}
                 reuse={reuse}
+                stones={stones}
+                onOpenStone={onOpenStone}
               />
               <QuietCompanion
                 panelOpen={quietPanelOpen}
@@ -364,13 +449,22 @@ export function ValleyPanel({
                 reduced={reduced}
               />
             </>
+          ) : echoPane === 'compose' && echoSection === 'echoes' && onEchoSave && onEchoDiscard ? (
+            <EchoComposer
+              draft={echoDraft}
+              onSave={(text) => {
+                const ok = onEchoSave(text);
+                if (ok) setEchoPane('list');
+                return ok;
+              }}
+              onDiscard={() => {
+                onEchoDiscard();
+                setEchoPane('list');
+              }}
+            />
           ) : (
-            <>
-              {echoSection === 'echoes' && onEchoSave && onEchoDiscard ? (
-                <EchoComposer draft={echoDraft} onSave={onEchoSave} onDiscard={onEchoDiscard} />
-              ) : null}
-              <EchoList
-              echoes={echoes}
+            <EchoList
+            echoes={echoes}
               view={echoView}
               onView={onEchoView}
               tagFilter={tagFilter}
@@ -391,12 +485,15 @@ export function ValleyPanel({
               onStoneLetFlow={onStoneLetFlow}
               onStoneReorder={onStoneReorder}
               onStoneTags={onStoneTags}
+              stoneFocus={stoneFocus}
+              onStoneFocusHandled={onStoneFocusHandled}
               justPickedId={justPickedId}
               relateHint={relateHint}
               onRelateListen={onRelateListen}
               onRelateSkip={onRelateSkip}
+              onEchoThread={onEchoThread}
+              onCompose={() => setEchoPane('compose')}
             />
-            </>
           )}
         </div>
       </div>

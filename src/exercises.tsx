@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { speakGuide } from './agent/voiceGuide';
 
 /**
  * 静一下心 · P0 练习。
@@ -117,6 +118,7 @@ function BreathHalo() {
   const [second, setSecond] = useState(4);
 
   useEffect(() => {
+    speakGuide('吸气，四秒。');
     let current: 'in' | 'out' = 'in';
     let left = 4;
     setPhase(current);
@@ -126,11 +128,15 @@ function BreathHalo() {
       if (left <= 0) {
         current = current === 'in' ? 'out' : 'in';
         left = current === 'in' ? 4 : 6;
+        speakGuide(current === 'in' ? '吸气，四秒。' : '呼气，慢慢呼六秒。');
       }
       setPhase(current);
       setSecond(left);
     }, 1000);
-    return () => window.clearInterval(timer);
+    return () => {
+      window.clearInterval(timer);
+      speakGuide('慢慢回到平常的呼吸。');
+    };
   }, []);
 
   return (

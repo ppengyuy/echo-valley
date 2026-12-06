@@ -1,4 +1,4 @@
-import type { PlanLevel, PlanStatus, WeatherKind } from './types';
+import type { MoodKind, PlanLevel, PlanStatus, WeatherKind } from './types';
 
 /** 全部面向用户的定稿文案，集中在此，避免散落在组件里。 */
 export const COPY = {
@@ -163,6 +163,12 @@ export const COPY = {
   quietBatchTooLong: '这一批太长了，先看这些。',
   quietBatchOpenHint: '点开可以放大看',
   quietBatchCount: '这一批 {count} 条',
+  // 真实原声与直答整理分开标注：前者可核验，后者不是具体用户原话。
+  quietRealLead: '真实原声 · 来自知乎公开回答（已脱敏）',
+  quietRealNote: '真实原声逐字保留；下面是直答整理，不是具体用户原话。',
+  quietZhidaLead: '知乎直答整理 · 非具体用户原话',
+  quietLocalLead: '本地整理的常见处境',
+  quietSourceLink: '看原回答 →',
   composePlaceholder: '把此刻想说的留在这里……',
   composeSend: '留在山谷',
   composeSendTalk: '说给刘看山',
@@ -275,6 +281,29 @@ export const COPY = {
     breeze: '山谷风轻轻吹起来了，你可以把刚刚的感受好好收在这里。',
     clear: '山谷放晴了。',
   } as Record<WeatherKind, string>,
+  mood: {
+    label: '当时的状态',
+    hint: '顺手标一下此刻更像哪一种，只是给自己留个记号；不分析、不打分。',
+    options: [
+      { key: 'anxious', label: '紧绷' },
+      { key: 'tired', label: '疲惫' },
+      { key: 'calm', label: '平稳' },
+      { key: 'good', label: '还好' },
+      { key: 'light', label: '轻快' },
+      { key: 'proud', label: '有成就感' },
+    ] as { key: MoodKind; label: string }[],
+    timelineTitle: '看一眼这些日子',
+    timelineHint: '点有标记的日子，回看那天写下的回音。',
+    back: {
+      invite: '这是你上次说的，现在还这么觉得吗？',
+      reply: '回一句',
+      skip: '先看看，不急',
+      placeholder: '现在的感受，一句就够……',
+      save: '记下这句',
+      chattedMark: '后来又聊过',
+      backNoteLabel: '后来又补了一句',
+    },
+  },
   toasts: {
     saved: '山谷收下了。',
     archived: '回音收进归档区了。',
@@ -392,6 +421,9 @@ export const COPY = {
     notePlaceholder: '想加一句自己的批注吗（可以不写）',
     tagsPlaceholder: '给它贴个自己的标签（可以不写）',
     saved: '石子轻轻落在溪滩上了。',
+    saveFailed: '这一下没存上，再试一次看看。',
+    crisisHint: '这句话里有很重的东西，先不急着存成石子。去看一眼「安全与帮助」，那里有人在。',
+    crisisAction: '打开安全与帮助',
     // 分段与搜索
     sectionEchoes: '我的回音',
     sectionStones: '溪边的石子',
@@ -418,6 +450,33 @@ export const COPY = {
     // 超量与拖序
     overflow: '溪滩上石子多了一些，想让几颗顺水走吗？',
     dragHint: '按住石子，可以换换它们的先后',
+    // 同频回声：只呈现知乎直答整理的几条同类念头，不掺真实原声。
+    similarZhidaLead: '知乎直答整理 · 非具体用户原话',
+    similarLoading: '正在找同频的说法……',
+    similarEmpty: '暂时没找到合适的同频说法，先把它收着也好。',
+    // 方法类石子：直答拆成可垫到路上的小动作。
+    methodBreakdownLead: '知乎直答拆成的小动作 · 非具体用户做法',
+    methodBreakdownLoading: '正在把这句话拆成小动作……',
+    methodBreakdownEmpty: '暂时拆不出具体动作，垫脚时直接用这句话就好。',
+    methodBreakdownHint: '选一条垫到路上；不选也可以，到路上再自己改。',
+    methodBreakdownPrev: '上一批',
+    methodBreakdownNext: '下一批',
+    methodBreakdownRegen: '再想一批',
+    // 一级去处「捡到一句话」：与「静一下心」并列，不再藏在输入框旁。
+    gatherNav: '捡到一句话',
+    gatherEyebrow: '捡到一句话',
+    gatherTitle: '从别人说过的话里，捡一句先收着',
+    gatherIntro:
+      '这里放你在别处读到、想先留着的话。不用现在决定它的用处——捡起来，只是把它放到溪滩上。一次只递三句，看着不顺就换一批。',
+    gatherLoading: '正在找几句平实的话……',
+    gatherAnother: '换一批',
+    gatherWriteOwn: '自己写一句',
+    gatherOpenStones: '溪滩上已有 {n} 颗，去看看',
+    gatherAuthTitle: '这些句子从哪来',
+    gatherAuthBody:
+      '连上知乎账号后，会先从你自己收藏过的内容里挑；没连上或这会儿读不到，就先看山谷里备着的几句。你的授权只在这台设备的本次会话里生效，不会写进备份。',
+    gatherAuthLocalNote:
+      '这个本地地址通常不能完成知乎登录：需要先把应用部署到公网 HTTPS 地址，并把回调地址登记在知乎开放平台，再回来连接。现在照样可以先看备着的句子。',
   },
   candidate: {
     title: '借一点别人的经验',
@@ -442,8 +501,48 @@ export const COPY = {
     stageNote: '想看哪一类由你自己定，我不替你判断现在该在哪一步。',
     next: '这一批不太合适，换一批',
     nextLoading: '正在换一批……',
+    smallest: '先挑一件最小的试试',
+    smallestNote: '只挑一件，先不铺开；不想做也可以换。',
     exhausted: '这个方向上能想到的差不多都在这里了，再点会从头看一遍。',
     pickedGroup: '已经挑了的',
+    references: '这一批参考了 {count} 条知乎真实处境 · 展开看看',
+    referencesNote: '只作素材，不照抄；点开可核验。',
+  },
+  // 山谷里的三种「找一点帮助」：找同类 / 理一理 / 随手接一句。
+  companion: {
+    helperLabel: '需要一点帮忙',
+    entrySimilar: '找同类',
+    entryName: '理一理',
+    entryTouch: '@ 接一句',
+    similarTitle: '也有人这样走过',
+    similarLead: '根据你这句话，从知乎公开问答里找相近的处境；是直答整理的说法，不是某位用户的原话。',
+    similarLoading: '正在按这句话找相近的说法……',
+    similarEmpty: '暂时没找到和这句话相近的说法，先把它收着也好。',
+    similarNote: '只是相近的处境片段，不代表你也会这样，也不用照着做。',
+    nameTitle: '把此刻的感受理一理',
+    nameLead: '说说你现在最明显的感觉，我陪你分辨它更像哪一种，不下结论。',
+    nameAction: '帮我理一理',
+    nameBoundary: '这不是诊断，也不会给你贴标签；到底像哪一种，由你自己判断。',
+    touchTitle: '随手接一句',
+    touchLead: '想到什么就写一句，不用完整，也不用有道理。',
+    touchAction: '接一句',
+    touchBoundary: '只是先接住你，不替你做决定；真需要出处时，会标出来源。',
+    inputPlaceholder: '比如：今天一翻开书就烦，也不知道在烦什么。',
+    loading: '正在想……',
+    offline: '模型没接上，先用本地能给的陪着你。',
+  },
+  lightReading: {
+    intro: '不用学，也不用硬刷手机。这里有一小段安静的闲书，读完就只是歇一会儿。',
+    start: '翻一页',
+    next: '再翻一页',
+    loading: '正在翻……',
+    note: '不记录你读了几次，也没有连续奖励。',
+  },
+  memory: {
+    toggle: '让山谷记得我',
+    hint: '开启后，你保存的回音会随对话一起发给模型，帮它把这几次连起来；随时可以关。',
+    on: '山谷会记得你留下的回音。',
+    off: '山谷不再参考你过去的回音。',
   },
   seasonIntro: {
     spring: '山谷的春天，雾很轻。',

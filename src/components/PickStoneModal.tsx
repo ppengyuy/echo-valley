@@ -1,7 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { COPY } from '../copy';
 import type { Stone, StoneType } from '../types';
 import { Modal } from './Modal';
+import { SimilarEchoes } from './SimilarEchoes';
+import { generateMethodBreakdown, llmConfigured, recentlyRateLimited } from '../agent/llm';
+import { pickSimilar } from '../agent/recall';
+import { detectFallback } from '../data/fallbacks';
 
 interface PickStoneModalProps {
   open: boolean;
@@ -10,7 +14,14 @@ interface PickStoneModalProps {
   presetSource?: string;
   onClose: () => void;
   onPick: (stone: Omit<Stone, 'id' | 'saved_at'>) => void;
+  /** 命中危机信号时，给一条去「安全与帮助」的门。 */
+  onSafety?: () => void;
+  /** 溪滩上已有的石子：只用来轻声提醒「已经有一颗很像的」，不阻止收下。 */
+  stones?: Stone[];
 }
+
+/** 动作候选每批展示几条，超出分批翻页。 */
+const BATCH_SIZE = 5;
 
 /** 捡起一颗石子：用户自己填原文与来源、自己选类型；AI 不预判、不打分。 */
 export function PickStoneModal({
@@ -19,6 +30,8 @@ export function PickStoneModal({
   presetSource = '',
   onClose,
   onPick,
+  onSafety,
+  stones = [],
 }: PickStoneModalProps) {
   const [text, setText] = useState('');
   const [source, setSource] = useState('');
@@ -26,6 +39,11 @@ export function PickStoneModal({
   const [note, setNote] = useState('');
   const [tags, setTags] = useState('');
   const [hint, setHint] = useState('');
+  const [steps, setSteps] = useState<string[]>([]);
+  const [stepLoading, setStepLoading] = useState(false);
+  const [pickedStep, setPickedStep] = useState<string | null>(null);
+  const [page, setPage] = useState(0);
+  const stepRequest = useRef(0);
   const textRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -36,7 +54,51 @@ export function PickStoneModal({
     setNote('');
     setTags('');
     setHint('');
+    setSteps([]);
+    setStepLoading(false);
+    setPickedStep(null);
   }, [open, presetText, presetSource]);
+
+  // 方法类石子：停顿一下后，让直答把这句经验拆成可垫到路上的小动作；取不到就回退用原文。
+  const trimmed = text.trim();
+  const ready = trimmed.length >= 8;
+
+  const runBreakdown = useCallback(
+    async (initial: boolean) => {
+      if (type !== 'method' || !ready) return;
+      if (!llmConfigured() || recentlyRateLimited()) return;
+      const token = stepRequest.current + 1;
+      stepRequest.current = token;
+      setStepLoading(true);
+      const result = await generateMethodBreakdown(trimmed).catch(() => null);
+      if (stepRequest.current !== token) return;
+      if (initial) {
+        setSteps(result ?? []);
+        setPickedStep(result?.[0] ?? null);
+        setPage(0);
+      } else {
+        // 换一批：新拆出的动作并入候选池，去重后追加在后面。
+        setSteps((prev) => [...prev, ...(result ?? [])].filter((v, i, arr) => arr.indexOf(v) === i));
+      }
+      setStepLoading(false);
+    },
+    [type, ready, trimmed],
+  );
+
+  useEffect(() => {
+    setSteps([]);
+    setPickedStep(null);
+    setStepLoading(false);
+    setPage(0);
+    if (type !== 'method' || !ready) return;
+    if (!llmConfigured() || recentlyRateLimited()) return;
+
+    const timer = window.setTimeout(() => {
+      void runBreakdown(true);
+    }, 700);
+
+    return () => window.clearTimeout(timer);
+  }, [type, trimmed, ready, runBreakdown]);
 
   // 不限字数：输入框跟着内容长高，写多少都能一眼看全，不用在框里滚动。
   useEffect(() => {
@@ -45,6 +107,15 @@ export function PickStoneModal({
     el.style.height = 'auto';
     el.style.height = `${el.scrollHeight}px`;
   }, [text, open]);
+
+  const pageCount = Math.max(1, Math.ceil(steps.length / BATCH_SIZE));
+  const safePage = Math.min(page, pageCount - 1);
+  const batchSteps = steps.slice(safePage * BATCH_SIZE, safePage * BATCH_SIZE + BATCH_SIZE);
+
+  /** 溪滩上已经有一句很像的：只提醒，不拦。重复收下也是他的自由。 */
+  const nearStone = trimmed.length >= 8
+    ? pickSimilar(trimmed, stones, (stone) => stone.text, 1, 0.5)[0] ?? null
+    : null;
 
   const pick = () => {
     const cleanText = text.trim();
@@ -61,18 +132,29 @@ export function PickStoneModal({
       setHint(COPY.stone.typeRequired);
       return;
     }
+    // 双层拦截的第一层照旧：危机信号不当作「要留的话」收着，先请人看安全页。
+    if (detectFallback(cleanText)?.level === 'crisis') {
+      setHint(COPY.stone.crisisHint);
+      return;
+    }
     const tagList = tags
       .split(/[,，\s]+/)
       .map((tag) => tag.replace(/^#/, '').trim())
       .filter(Boolean)
       .slice(0, 4);
-    onPick({
-      text: cleanText,
-      source: cleanSource,
-      type,
-      my_note: note.trim() || undefined,
-      tags: tagList.length ? tagList : undefined,
-    });
+    try {
+      onPick({
+        text: cleanText,
+        source: cleanSource,
+        type,
+        my_note: note.trim() || undefined,
+        tags: tagList.length ? tagList : undefined,
+        steps: type === 'method' && pickedStep ? [pickedStep] : undefined,
+      });
+    } catch (error) {
+      setHint(COPY.stone.saveFailed);
+      if (import.meta.env.DEV) console.warn('[回音谷] 石子保存失败', error);
+    }
   };
 
   return (
@@ -91,8 +173,6 @@ export function PickStoneModal({
       }
     >
       <div className="pick-stone-form">
-        <p className="pick-stone-lead">{COPY.stone.pickLead}</p>
-
         <label className="editor-field">
           <span>那句话</span>
           <textarea
@@ -104,8 +184,17 @@ export function PickStoneModal({
             aria-label={COPY.stone.pickPlaceholder}
             onChange={(event) => setText(event.target.value)}
           />
-          <span className="editor-hint">写多少都行，能看全，不用截断。</span>
         </label>
+
+        {/* 写完一句停一下，看看还有谁也有过类似的念头（知乎直答整理，非具体用户原话）。 */}
+        <SimilarEchoes text={text} />
+
+        {nearStone ? (
+          <p className="near-stone-note">
+            溪滩上已经有一颗很像的：「{nearStone.text.slice(0, 18)}
+            {nearStone.text.length > 18 ? '…' : ''}」。要收也可以，只是提醒你一声。
+          </p>
+        ) : null}
 
         <label className="editor-field">
           <span>来自哪里</span>
@@ -148,6 +237,68 @@ export function PickStoneModal({
           </div>
         </div>
 
+        {type === 'method' && ready ? (
+          <section className="method-breakdown" aria-live="polite">
+            <p className="similar-lead">{COPY.stone.methodBreakdownLead}</p>
+            {stepLoading && !steps.length ? (
+              <p className="similar-loading">{COPY.stone.methodBreakdownLoading}</p>
+            ) : steps.length ? (
+              <>
+                <ul className="similar-list">
+                  {batchSteps.map((step) => (
+                    <li key={step}>
+                      <button
+                        type="button"
+                        className={`similar-card is-zhida step-choice ${
+                          pickedStep === step ? 'is-on' : ''
+                        }`}
+                        aria-pressed={pickedStep === step}
+                        onClick={() => setPickedStep(step)}
+                      >
+                        <p className="similar-text">{step}</p>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                {steps.length > BATCH_SIZE ? (
+                  <div className="step-pager">
+                    <button
+                      type="button"
+                      disabled={safePage === 0}
+                      onClick={() => setPage(safePage - 1)}
+                    >
+                      {COPY.stone.methodBreakdownPrev}
+                    </button>
+                    <span className="step-pager-count">
+                      {safePage + 1} / {pageCount}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={safePage >= pageCount - 1}
+                      onClick={() => setPage(safePage + 1)}
+                    >
+                      {COPY.stone.methodBreakdownNext}
+                    </button>
+                  </div>
+                ) : null}
+                <div className="step-actions">
+                  <button
+                    type="button"
+                    className="step-regen"
+                    disabled={stepLoading}
+                    onClick={() => void runBreakdown(false)}
+                  >
+                    {COPY.stone.methodBreakdownRegen}
+                  </button>
+                </div>
+                <p className="editor-hint">{COPY.stone.methodBreakdownHint}</p>
+              </>
+            ) : (
+              <p className="similar-empty">{COPY.stone.methodBreakdownEmpty}</p>
+            )}
+          </section>
+        ) : null}
+
         <label className="editor-field">
           <span>批注（可选）</span>
           <input
@@ -170,7 +321,16 @@ export function PickStoneModal({
           />
         </label>
 
-        {hint ? <p className="stone-form-hint" role="alert">{hint}</p> : null}
+        {hint ? (
+          <div className="stone-form-hint" role="alert">
+            <p>{hint}</p>
+            {hint === COPY.stone.crisisHint && onSafety ? (
+              <button type="button" className="text-button small" onClick={onSafety}>
+                {COPY.stone.crisisAction}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
       </div>
     </Modal>
   );

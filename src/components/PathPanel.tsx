@@ -30,11 +30,15 @@ interface PathPanelProps {
   onChangePlan: (plan: Plan) => void;
   onExport: () => void;
   onCompare: () => void;
+  /** 打开「这一周怎么走过来的」回顾。 */
+  onOpenWeekReview: () => void;
   onTalkAbout: (item: PlanItem) => void;
   onSaveNote?: (text: string) => void;
   onDragState?: (dragging: boolean) => void;
   onItemMoved?: () => void;
   className?: string;
+  /** 当前是不是正显示着山间小路：每次切进来都从「本周安排」看起。 */
+  active?: boolean;
   /** 从溪边石子「垫到路上」带过来的预填任务；每次变化唤起一次编辑卡。 */
   stoneDraft?: { text: string; key: number } | null;
   /** 从 AI 候选条目【捡起来】收进溪滩。 */
@@ -77,16 +81,20 @@ export function PathPanel({
   onChangePlan,
   onExport,
   onCompare,
+  onOpenWeekReview,
   onTalkAbout,
   onSaveNote,
   onDragState,
   onItemMoved,
   className = '',
+  active = false,
   stoneDraft,
   onPickStone,
 }: PathPanelProps) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
+  /** 山间小路分屏：本周安排在前、路线总览在后，翻页切换，不整块往下滚。 */
+  const [pathTab, setPathTab] = useState<'map' | 'week'>('week');
   const [newDate, setNewDate] = useState<string | null>(null);
   const [pocketOpen, setPocketOpen] = useState(false);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
@@ -100,6 +108,11 @@ export function PathPanel({
   const dragRef = useRef<string | null>(null);
   const lastDragRef = useRef(0);
   const lastStoneDraftKey = useRef(0);
+
+  // 每次从左栏点进来，先落在「本周安排」这一页。
+  useEffect(() => {
+    if (active) setPathTab('week');
+  }, [active]);
 
   // 「垫到路上」：石子文字走与 AI 候选相同的预填队列，由用户在编辑卡里自己定日期与时长。
   useEffect(() => {
@@ -195,6 +208,14 @@ export function PathPanel({
             <button
               type="button"
               className="text-button small"
+              onClick={onOpenWeekReview}
+              title="把这一周走过的事摆在一起看一眼，不打分"
+            >
+              这一周怎么走过来的
+            </button>
+            <button
+              type="button"
+              className="text-button small"
               onClick={() => setCandidateOpen(true)}
               title={COPY.candidateEntry.hint}
             >
@@ -217,6 +238,28 @@ export function PathPanel({
 
       {plan ? (
         <>
+          <div className="segmented path-tabs" role="tablist" aria-label="山间小路分页">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={pathTab === 'week'}
+              className={pathTab === 'week' ? 'is-on' : ''}
+              onClick={() => setPathTab('week')}
+            >
+              本周安排
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={pathTab === 'map'}
+              className={pathTab === 'map' ? 'is-on' : ''}
+              onClick={() => setPathTab('map')}
+            >
+              路线
+            </button>
+          </div>
+
+          <div className={`path-page ${pathTab === 'map' ? 'is-on' : ''}`}>
           <div className="path-summary">
             <p className="path-goal">
               <span>{COPY.planLabels.goal}</span>
@@ -359,7 +402,6 @@ export function PathPanel({
             />
           ) : selected ? (
             <div className="node-detail">
-              <p className="node-note">点一下路标，就能改时间、挪日子，或者回到对话里聊聊它。</p>
               <div className="node-detail-head">
                 <h3>
                   {COPY.planLevel[selected.level]} · {selected.direction}
@@ -369,23 +411,6 @@ export function PathPanel({
                 </span>
               </div>
               <div className="node-modules">
-                <section className="node-module">
-                  <h4 className="node-module-title">任务安排</h4>
-                  <dl className="node-fields">
-                    <div>
-                      <dt>具体安排</dt>
-                      <dd>{selected.arrangement}</dd>
-                    </div>
-                    <div>
-                      <dt>{COPY.planLabels.planned}</dt>
-                      <dd>{formatMinutes(selected.planned_minutes)}</dd>
-                    </div>
-                    <div>
-                      <dt>{COPY.planLabels.enough}</dt>
-                      <dd>{selected.enough_point || COPY.planLabels.noEnough}</dd>
-                    </div>
-                  </dl>
-                </section>
                 <section className="node-module">
                   <h4 className="node-module-title">进度记录</h4>
                   <dl className="node-fields">
@@ -464,7 +489,9 @@ export function PathPanel({
               </div>
             </div>
           ) : null}
+          </div>
 
+          <div className={`path-page ${pathTab === 'week' ? 'is-on' : ''}`}>
           <div className="week-block">
             <div className="week-head">
               <h3>
@@ -546,6 +573,7 @@ export function PathPanel({
                           onClick={() => {
                             setEditingId(null);
                             setNewDate(iso);
+                            setPathTab('map');
                           }}
                         >
                           <span className="empty-dot" aria-hidden="true" /> 这一格可以先空着
@@ -576,6 +604,7 @@ export function PathPanel({
                                 setSelectedId(item.plan_id);
                                 setNewDate(null);
                                 setEditingId(item.plan_id);
+                                setPathTab('map');
                               }}
                             >
                               <span className={`week-dot status-${item.status}`} aria-hidden="true" />
@@ -672,6 +701,7 @@ export function PathPanel({
               这周的路与回音
             </button>
             <p className="path-export-note">{COPY.exportNote}</p>
+          </div>
           </div>
         </>
       ) : (

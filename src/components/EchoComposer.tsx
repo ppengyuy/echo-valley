@@ -57,17 +57,13 @@ export function EchoComposer({ draft, onSave, onDiscard }: EchoComposerProps) {
       />
 
       <div className="echo-composer-foot">
-        <span className="echo-composer-hint">
-          {text.trim() ? '确认之后才会写进山谷，没确认就只有你自己看见。' : '不用写得完整，一句就够。'}
-        </span>
+        {text.trim() ? (
+          <span className="echo-composer-hint">确认之后才会写进山谷，没确认就只有你自己看见。</span>
+        ) : null}
         <button type="button" className="button primary" onClick={confirm} disabled={!text.trim()}>
           确认存入山谷
         </button>
       </div>
-
-      {fromExercise && text.trim() ? (
-        <p className="echo-composer-note">这段是练习里带过来的草稿，可以随便改，改成现在更想说的那句。</p>
-      ) : null}
     </div>
   );
 }

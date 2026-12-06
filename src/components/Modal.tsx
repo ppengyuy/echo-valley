@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
 interface ModalProps {
@@ -12,6 +12,29 @@ interface ModalProps {
 }
 
 /**
+ * 页面滚动锁：同一个页面上可能同时开两层弹窗（导出弹层里再开设置）。
+ * 各自记一个布尔会在先关的那层把 body 的 overflow 提前放开，
+ * 所以这里用引用计数，最后一个弹窗关掉才恢复。
+ */
+let scrollLocks = 0;
+let previousOverflow = '';
+
+function lockScroll(): void {
+  if (typeof document === 'undefined') return;
+  if (scrollLocks === 0) {
+    previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+  }
+  scrollLocks += 1;
+}
+
+function unlockScroll(): void {
+  if (typeof document === 'undefined') return;
+  scrollLocks = Math.max(0, scrollLocks - 1);
+  if (scrollLocks === 0) document.body.style.overflow = previousOverflow;
+}
+
+/**
  * 统一的弹层：雾层铺开 → 弹窗上浮；关闭时弹窗先淡出，雾再慢慢收回。
  * 雾色跟随四季变量，减少动态效果时只保留淡入淡出。
  */
@@ -20,6 +43,7 @@ export function Modal({ open, title, onClose, children, footer, wide, label }: M
   const previousFocus = useRef<HTMLElement | null>(null);
   const onCloseRef = useRef(onClose);
   const timers = useRef<number[]>([]);
+  const autoId = useId();
 
   const [closing, setClosing] = useState(false);
   const [veilClosing, setVeilClosing] = useState(false);
@@ -36,9 +60,9 @@ export function Modal({ open, title, onClose, children, footer, wide, label }: M
     }
     previousFocus.current = document.activeElement as HTMLElement | null;
     const timer = window.setTimeout(() => dialogRef.current?.focus(), 420);
-    document.body.style.overflow = 'hidden';
+    lockScroll();
     return () => {
-      document.body.style.overflow = '';
+      unlockScroll();
       window.clearTimeout(timer);
       timers.current.forEach((id) => window.clearTimeout(id));
       timers.current = [];
@@ -50,12 +74,12 @@ export function Modal({ open, title, onClose, children, footer, wide, label }: M
     if (closing) return;
     setClosing(true);
     timers.current.push(
-      window.setTimeout(() => setVeilClosing(true), 300),
+      window.setTimeout(() => setVeilClosing(true), 140),
       window.setTimeout(() => {
         setClosing(false);
         setVeilClosing(false);
         onCloseRef.current();
-      }, 720),
+      }, 320),
     );
   };
 
@@ -87,7 +111,8 @@ export function Modal({ open, title, onClose, children, footer, wide, label }: M
 
   if (!open) return null;
 
-  const titleId = `modal-title-${label ?? title}`;
+  // label 里可能有空格或中文，直接拼进 id 会让 aria-labelledby 指向不存在的元素。
+  const titleId = `modal-title-${label ? label.replace(/[^a-zA-Z0-9_-]/g, '-') : autoId}`;
 
   return createPortal(
     <div

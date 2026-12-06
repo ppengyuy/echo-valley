@@ -59,6 +59,11 @@ function serveStatic(req, res, pathname) {
   }
 
   const contentType = MIME[extname(file).toLowerCase()] || 'application/octet-stream';
+  // assets 目录里是带 hash 的产物，可以长缓存；index.html 不能缓存，否则更新后还跑旧包。
+  res.setHeader(
+    'Cache-Control',
+    file.includes(`${sep}assets${sep}`) ? 'public, max-age=31536000, immutable' : 'no-cache',
+  );
   try {
     const body = readFileSync(file);
     // 云函数 HTTP 网关单响应上限 6MB；大文件（如 11MB 的 wav）必须支持 Range 分片，
@@ -104,8 +109,17 @@ async function proxyZhida(req, res) {
 
   try {
     const chunks = [];
+    let total = 0;
     for await (const chunk of req) {
-      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      total += buffer.length;
+      // 这个接口只收一句对话，几十 KB 足够；不设上限等于让任何人用内存打满进程。
+      if (total > 512 * 1024) {
+        sendJson(res, 413, { error: { message: 'payload too large' } });
+        req.destroy();
+        return;
+      }
+      chunks.push(buffer);
     }
 
     const upstream = await fetch(UPSTREAM, {

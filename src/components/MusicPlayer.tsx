@@ -127,7 +127,9 @@ export function MusicPlayer() {
   /** 刷新后留下的灰色记录，只有名字和大小；本次会话内不再变动。 */
   const [ghosts] = useState<LocalMeta[]>(() => readLocalMeta());
   const [localHint, setLocalHint] = useState('');
-  const [pendingBig, setPendingBig] = useState<PendingBig | null>(null);
+  /** 大文件确认是一条队列：一次选十个大文件时，不能只剩最后一个。 */
+  const [pendingBigs, setPendingBigs] = useState<PendingBig[]>([]);
+  const pendingBig = pendingBigs[0] ?? null;
   const localRef = useRef<LocalTrack[]>([]);
 
   localRef.current = localTracks;
@@ -267,6 +269,16 @@ export function MusicPlayer() {
 
   /** 真正把一个文件加进列表：创建内存 URL，不上传、不读标签。 */
   const pushLocal = (file: File) => {
+    const current = localRef.current;
+    // 确认大文件时列表可能已经变了：容量和重复都在这里再挡一次。
+    if (current.length >= LOCAL_AUDIO_MAX) {
+      setLocalHint(LOCAL_AUDIO_COPY.tooMany);
+      return;
+    }
+    if (current.some((item) => item.fileName === file.name && item.fileSize === file.size)) {
+      setLocalHint('');
+      return;
+    }
     const id = `${LOCAL_ID_PREFIX}${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const entry: LocalTrack = {
       id,
@@ -292,7 +304,7 @@ export function MusicPlayer() {
   const addFiles = (files: FileList | null) => {
     if (!files || !files.length) return;
     setLocalHint('');
-    let slots = LOCAL_AUDIO_MAX - localRef.current.length;
+    let slots = LOCAL_AUDIO_MAX - localRef.current.length - pendingBigs.length;
     const existing = new Set(
       localRef.current.map((item) => `${item.fileName}:${item.fileSize}`),
     );
@@ -312,8 +324,10 @@ export function MusicPlayer() {
       existing.add(key);
 
       if (file.size > LOCAL_AUDIO_BIG_MB * 1024 * 1024) {
-        // 大文件先问一句，由用户决定。一次只排一个待确认。
-        setPendingBig({ file, sizeMb: (file.size / 1024 / 1024).toFixed(0) });
+        // 大文件先问一句，由用户决定；排队等确认，不覆盖前一个。
+        const item = { file, sizeMb: (file.size / 1024 / 1024).toFixed(0) };
+        setPendingBigs((queue) => [...queue, item]);
+        slots -= 1;
         continue;
       }
       pushLocal(file);
@@ -517,15 +531,17 @@ export function MusicPlayer() {
               {pendingBig ? (
                 <div className="music-local-confirm">
                   <p>
-                    {LOCAL_AUDIO_COPY.bigFile}（约 {pendingBig.sizeMb} MB）
+                    {LOCAL_AUDIO_COPY.bigFile}（约 {pendingBig.sizeMb} MB
+                    {pendingBigs.length > 1 ? ` · 还有 ${pendingBigs.length - 1} 个待确认` : ''}）
                   </p>
                   <div className="music-local-confirm-actions">
                     <button
                       type="button"
                       className="button ghost small"
                       onClick={() => {
-                        pushLocal(pendingBig.file);
-                        setPendingBig(null);
+                        const next = pendingBigs[0];
+                        setPendingBigs((queue) => queue.slice(1));
+                        if (next) pushLocal(next.file);
                       }}
                     >
                       {LOCAL_AUDIO_COPY.bigConfirm}
@@ -533,7 +549,7 @@ export function MusicPlayer() {
                     <button
                       type="button"
                       className="text-button small"
-                      onClick={() => setPendingBig(null)}
+                      onClick={() => setPendingBigs((queue) => queue.slice(1))}
                     >
                       {LOCAL_AUDIO_COPY.bigCancel}
                     </button>

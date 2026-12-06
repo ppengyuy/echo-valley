@@ -8,6 +8,13 @@ import {
   llmConfigured,
   recentlyRateLimited,
 } from '../agent/llm';
+import {
+  paraphraseCard,
+  pickRealQuotesForRound,
+  quoteSourceLabel,
+  type Quote,
+  type QuoteCard,
+} from '../data/echoQuotes';
 import { detectFallback } from '../data/fallbacks';
 import type { ChatMessage } from '../types';
 
@@ -49,15 +56,16 @@ export function QuietCompanion({
 }: QuietCompanionProps) {
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
-  // 方式 C：按批呈现的烦恼列表。每批 10 条，换批时整批替换。
-  const [batch, setBatch] = useState<string[]>([]);
+  // 方式 C：真实原声 + 按批呈现的直答整理。两类分开存、分开标。
+  const [realQuotes, setRealQuotes] = useState<Quote[]>([]);
+  const [batch, setBatch] = useState<QuoteCard[]>([]);
   const [batchRound, setBatchRound] = useState(0);
   const [batchLoading, setBatchLoading] = useState(false);
   const [batchLocal, setBatchLocal] = useState(false);
   const [batchEmpty, setBatchEmpty] = useState(false);
-  const [immersiveIndex, setImmersiveIndex] = useState<number | null>(null);
-  /** 最近一次点开的是哪一条——「写一句给自己」时把这条留在上方当氛围。 */
-  const [focusIndex, setFocusIndex] = useState(0);
+  const [immersive, setImmersive] = useState<QuoteCard | null>(null);
+  /** 最近一次点开的是哪一句——「写一句给自己」时把这条留在上方当氛围。 */
+  const [focusText, setFocusText] = useState('');
   const seenTexts = useRef<string[]>([]);
   const batchRequest = useRef(0);
   const [writing, setWriting] = useState(false);
@@ -71,7 +79,9 @@ export function QuietCompanion({
       batchRequest.current = token;
       setBatchLoading(true);
       setBatchEmpty(false);
-      setFocusIndex(0);
+      setFocusText('');
+      // 真实原声不依赖模型：每次换批都先放两条，评委随时能点开核验。
+      setRealQuotes(pickRealQuotesForRound(round, 2));
 
       if (llmConfigured() && !recentlyRateLimited()) {
         const raw = await generateQuoteBatch(seenTexts.current, BATCH_ASK).catch(() => null);
@@ -104,7 +114,13 @@ export function QuietCompanion({
           // 把这一批**全部有效行**都记下来（不止展示的那些），
           // 否则每次被丢掉的几条会反复出现在下一批里。
           seenTexts.current = [...seenTexts.current, ...lines].slice(-200);
-          setBatch(picked);
+          setBatch(
+            picked.map((text, index) => ({
+              id: `zhida-${round}-${index}-${Date.now()}`,
+              text,
+              provenance: 'zhida' as const,
+            })),
+          );
           setBatchLocal(false);
           setBatchLoading(false);
           setBatchRound(round);
@@ -113,7 +129,9 @@ export function QuietCompanion({
       }
 
       // 没配置 / 超时 / 这一批不合格：用本地池，条数与口径一致。
-      const local = localWorryBatch(round, BATCH_SIZE, seenTexts.current).map((item) => item.text);
+      const local = localWorryBatch(round, BATCH_SIZE, seenTexts.current).map((item) =>
+        paraphraseCard(item.id, item.text),
+      );
       if (batchRequest.current !== token) return;
       if (!local.length) {
         setBatch([]);
@@ -123,7 +141,7 @@ export function QuietCompanion({
         setBatchRound(round);
         return;
       }
-      seenTexts.current = [...seenTexts.current, ...local].slice(-200);
+      seenTexts.current = [...seenTexts.current, ...local.map((item) => item.text)].slice(-200);
       setBatch(local);
       setBatchLocal(true);
       setBatchLoading(false);
@@ -134,14 +152,14 @@ export function QuietCompanion({
 
   const openQuote = useCallback(() => {
     onMode('quote');
-    setImmersiveIndex(null);
+    setImmersive(null);
     setWriting(false);
     setDraft('');
     if (!batch.length) void loadBatch(0);
   }, [batch.length, loadBatch, onMode]);
 
   const nextBatch = useCallback(() => {
-    setImmersiveIndex(null);
+    setImmersive(null);
     void loadBatch(batchRound + 1);
   }, [batchRound, loadBatch]);
 
@@ -176,8 +194,8 @@ export function QuietCompanion({
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
-      if (immersiveIndex !== null) {
-        setImmersiveIndex(null);
+      if (immersive) {
+        setImmersive(null);
         return;
       }
       if (mode === 'sit') {
@@ -188,7 +206,7 @@ export function QuietCompanion({
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [immersiveIndex, mode, panelOpen, onMode, onPanelOpen]);
+  }, [immersive, mode, panelOpen, onMode, onPanelOpen]);
 
   const submitSelf = () => {
     const value = draft.trim();
@@ -204,7 +222,7 @@ export function QuietCompanion({
     onWriteSelf(value);
     setWriting(false);
     setDraft('');
-    setImmersiveIndex(null);
+    setImmersive(null);
   };
 
   const modeLabel = (() => {
@@ -213,6 +231,11 @@ export function QuietCompanion({
     if (mode === 'quote') return COPY.quietWays.quote;
     return '';
   })();
+
+  /** 放大态里「再换一句」只在直答列表内前后走；真实原声不在这个列表里。 */
+  const immersiveIndex = immersive
+    ? batch.findIndex((card) => card.id === immersive.id)
+    : -1;
 
   return (
     <>
@@ -287,14 +310,14 @@ export function QuietCompanion({
         </div>
       ) : null}
 
-      {/* 方式 C：借一句别人的话 → 改成按批呈现的烦恼列表。
-          一批 10 条，铺开备考期里不同面的烦恼；看不动就整批换掉。 */}
-      {mode === 'quote' && immersiveIndex === null ? (
+      {/* 方式 C：借一句别人的话 → 真实原声 + 按批呈现的直答整理。
+          真实原声可核验，直答整理明确标注，两类不混。 */}
+      {mode === 'quote' && immersive === null ? (
         <div className={`quiet-batch-layer ${reduced ? 'reduced' : ''}`}>
           {writing ? (
             <div className="quiet-write-card">
               <p className="quiet-write-ghost" aria-hidden="true">
-                {batch[focusIndex] ?? batch[0] ?? ''}
+                {focusText || batch[0]?.text || ''}
               </p>
               <textarea
                 ref={inputRef}
@@ -329,25 +352,54 @@ export function QuietCompanion({
                 </p>
               </div>
 
+              {/* 真实原声：不依赖模型，先放两条，点开放大能看到来源链接。 */}
+              {realQuotes.length ? (
+                <section className="quiet-real" aria-label={COPY.quietRealLead}>
+                  <p className="quiet-real-lead">{COPY.quietRealLead}</p>
+                  <ul className="quiet-real-list">
+                    {realQuotes.map((quote) => (
+                      <li key={quote.id}>
+                        <button
+                          type="button"
+                          className="quiet-real-item"
+                          title={COPY.quietBatchOpenHint}
+                          onClick={() => {
+                            setFocusText(quote.text);
+                            setImmersive(quote);
+                          }}
+                        >
+                          <span className="quiet-real-text">{quote.text}</span>
+                          <span className="quiet-real-source">{quoteSourceLabel(quote)}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ) : null}
+
+              <p className="quiet-zhida-lead">
+                {batchLocal ? COPY.quietLocalLead : COPY.quietZhidaLead}
+              </p>
+
               {/* 换批时保留上一批、整块淡下去，别让版面先塌成空白再长回来。 */}
               {batch.length && !batchEmpty ? (
                 <ul className={`quiet-batch-list ${batchLoading ? 'is-refreshing' : ''}`}>
-                  {batch.map((text, index) => (
-                    <li key={`${batchRound}-${index}`}>
+                  {batch.map((card, index) => (
+                    <li key={card.id}>
                       <button
                         type="button"
                         className="quiet-batch-item"
                         title={COPY.quietBatchOpenHint}
                         onClick={() => {
                           if (batchLoading) return;
-                          setFocusIndex(index);
-                          setImmersiveIndex(index);
+                          setFocusText(card.text);
+                          setImmersive(card);
                         }}
                       >
                         <span className="quiet-batch-index" aria-hidden="true">
                           {String(index + 1).padStart(2, '0')}
                         </span>
-                        <span className="quiet-batch-text">{text}</span>
+                        <span className="quiet-batch-text">{card.text}</span>
                       </button>
                     </li>
                   ))}
@@ -385,7 +437,7 @@ export function QuietCompanion({
               </div>
 
               <p className="quiet-quote-note">
-                {COPY.quietBatchWho}
+                {COPY.quietRealNote}
                 {batchRound > 0 ? ` · 已经翻了 ${batchRound + 1} 批` : ''}
               </p>
             </div>
@@ -393,26 +445,39 @@ export function QuietCompanion({
         </div>
       ) : null}
 
-      {/* 单条放大：只放大这一条，不切成一张卡片，退回来还是原来的列表位置。 */}
-      {mode === 'quote' && immersiveIndex !== null && batch[immersiveIndex] ? (
+      {/* 单条放大：真实原声带来源链接；直答整理只标口径，不附他人回答链接。 */}
+      {mode === 'quote' && immersive ? (
         <div
           className={`quiet-immersive ${reduced ? 'reduced' : ''}`}
           role="dialog"
           aria-label="放大看这一条"
           onClick={(event) => {
-            if (event.target === event.currentTarget) setImmersiveIndex(null);
+            if (event.target === event.currentTarget) setImmersive(null);
           }}
         >
-          <p className="quiet-immersive-line">{batch[immersiveIndex]}</p>
-          <p className="quiet-immersive-source">{COPY.quietBatchWho}</p>
+          <p className="quiet-immersive-line">{immersive.text}</p>
+          <p className="quiet-immersive-source">
+            {quoteSourceLabel(immersive)}
+            {immersive.source?.url ? (
+              <a
+                href={immersive.source.url}
+                target="_blank"
+                rel="noreferrer"
+                className="quiet-immersive-link"
+              >
+                {COPY.quietSourceLink}
+              </a>
+            ) : null}
+          </p>
           <div className="quiet-immersive-actions">
-            {immersiveIndex < batch.length - 1 ? (
+            {immersiveIndex >= 0 && immersiveIndex < batch.length - 1 ? (
               <button
                 type="button"
                 className="text-button small"
                 onClick={() => {
-                  setFocusIndex(immersiveIndex + 1);
-                  setImmersiveIndex(immersiveIndex + 1);
+                  const next = batch[immersiveIndex + 1];
+                  setFocusText(next.text);
+                  setImmersive(next);
                 }}
               >
                 {COPY.quietQuoteMore}
@@ -422,7 +487,7 @@ export function QuietCompanion({
                 {COPY.quietBatchNext}
               </button>
             )}
-            <button type="button" className="text-button small" onClick={() => setImmersiveIndex(null)}>
+            <button type="button" className="text-button small" onClick={() => setImmersive(null)}>
               {COPY.quietQuoteClose}
             </button>
           </div>

@@ -33,14 +33,36 @@ export type QuoteBucket =
   | 'family'
   | 'compare';
 
-export interface Quote {
+/**
+ * 一条素材到底是什么来源，界面必须如实标注，三类不能混：
+ * - verbatim：从知乎公开内容里逐字摘下的原声（已脱敏）；
+ * - transcribed：经专栏/他人转述的真实原声，不是逐字；
+ * - zhida：知乎直答参考公开问答整理出的说法，不是具体用户原话；
+ * - paraphrase：本地整理的常见处境，不是任何人的原话。
+ */
+export type QuoteProvenance = 'verbatim' | 'transcribed' | 'zhida' | 'paraphrase';
+
+export interface QuoteSource {
+  platform: '知乎';
+  /** 公开创作者/专栏名，或「一位知乎用户（已匿名）」。 */
+  author: string;
+  /** 真实原声才带可核验链接；直答整理与本地转述不带。 */
+  url?: string;
+}
+
+/** 批量列表 / 同频回声里统一使用的卡片，来源与标签不会在换批时丢掉。 */
+export interface QuoteCard {
   id: string;
   text: string;
+  bucket?: QuoteBucket;
+  provenance: QuoteProvenance;
+  source?: QuoteSource;
+}
+
+export interface Quote extends QuoteCard {
   bucket: QuoteBucket;
   /** 结构配比：经历描述 / 做过一件小事 / 只是承认。 */
   kind: 'experience' | 'smallAct' | 'acknowledge';
-  /** 可追溯出处（不展示昵称 / ID）。 */
-  source: { platform: '知乎'; author: string; url: string };
 }
 
 export const QUOTE_BUCKETS: Array<{ id: QuoteBucket; label: string; keywords: string[] }> = [
@@ -87,6 +109,7 @@ export const QUOTES: Quote[] = [
     text: '坐在书桌前发呆的时间比真正学进去的时间还长。',
     bucket: 'lateNight',
     kind: 'experience',
+    provenance: 'verbatim',
     source: {
       platform: '知乎',
       author: '漫漫谈（已匿名）',
@@ -98,6 +121,7 @@ export const QUOTES: Quote[] = [
     text: '越觉得考不过，越学不进去；越学不进去，又越觉得自己考不过。',
     bucket: 'lateNight',
     kind: 'experience',
+    provenance: 'verbatim',
     source: {
       platform: '知乎',
       author: 'de-yu-bu-wang-quan-87（已匿名）',
@@ -109,6 +133,7 @@ export const QUOTES: Quote[] = [
     text: '今天打卡断了我和你有一样的情绪，很自责，就差几分钟。',
     bucket: 'planBroke',
     kind: 'experience',
+    provenance: 'verbatim',
     source: {
       platform: '知乎',
       author: '韩大麦（已匿名）',
@@ -120,6 +145,7 @@ export const QUOTES: Quote[] = [
     text: '那天特别累……晚上躺到床上，才猛地想起：今天忘了打卡。',
     bucket: 'planBroke',
     kind: 'experience',
+    provenance: 'verbatim',
     source: {
       platform: '知乎',
       author: '自修日进爸爸（已匿名）',
@@ -131,6 +157,7 @@ export const QUOTES: Quote[] = [
     text: '之前已经坚持了200天，突然有一天忘打卡了，隔天打开软件的时候一身冷汗，紧紧张张地补一次卡。',
     bucket: 'planBroke',
     kind: 'experience',
+    provenance: 'verbatim',
     source: {
       platform: '知乎',
       author: '多邻国长期用户（已匿名）',
@@ -142,6 +169,7 @@ export const QUOTES: Quote[] = [
     text: '但是某一天我主动选了一天没上线……那个中断的天数突然让我感到如释重负，不再被打卡所绑架。',
     bucket: 'planBroke',
     kind: 'smallAct',
+    provenance: 'verbatim',
     source: {
       platform: '知乎',
       author: '安慰记心理（已匿名）',
@@ -153,6 +181,7 @@ export const QUOTES: Quote[] = [
     text: '每天就是为了打卡而打卡，自己被搞得很焦虑。',
     bucket: 'planBroke',
     kind: 'acknowledge',
+    provenance: 'verbatim',
     source: {
       platform: '知乎',
       author: '多邻国长期用户（已匿名）',
@@ -164,6 +193,7 @@ export const QUOTES: Quote[] = [
     text: '即使下班后很累，也要先做完任务再休息，感觉自己是另一个世界的『打工人』。',
     bucket: 'tired',
     kind: 'experience',
+    provenance: 'verbatim',
     source: {
       platform: '知乎',
       author: '安慰记心理（已匿名）',
@@ -175,6 +205,7 @@ export const QUOTES: Quote[] = [
     text: '我不是难过她让我别考，我是难过——我连让她失望的资格都没有。',
     bucket: 'family',
     kind: 'experience',
+    provenance: 'transcribed',
     source: {
       platform: '知乎',
       author: '考研学员原话（已匿名，经专栏转述）',
@@ -186,6 +217,7 @@ export const QUOTES: Quote[] = [
     text: '看到别人进度快就会慌得不行，觉得自己落后了……刷到别人说『单词已经二刷了』『专业课笔记整理完了』。',
     bucket: 'compare',
     kind: 'experience',
+    provenance: 'verbatim',
     source: {
       platform: '知乎',
       author: '优优学姐（已匿名）',
@@ -197,6 +229,7 @@ export const QUOTES: Quote[] = [
     text: '读的时候觉得字字戳心，合上书没几天，只剩下一句『那本书写得真好』。好在哪，说不上来了。',
     bucket: 'fearNoResult',
     kind: 'acknowledge',
+    provenance: 'verbatim',
     source: {
       platform: '知乎',
       author: 'NoetiLab（已匿名）',
@@ -276,10 +309,106 @@ export function parseSupplementQuotes(raw: string, bucket: QuoteBucket): Quote[]
       text,
       bucket,
       kind: 'experience' as const,
+      provenance: 'zhida' as const,
       source: {
         platform: '知乎' as const,
-        author: '知乎直答整理（非具体用户原话）',
-        url: 'https://zhida.zhihu.com/',
+        author: '知乎直答整理',
       },
     }));
+}
+
+/* ------------------------------------------------------------------
+ * 来源口径与检索
+ * ------------------------------------------------------------------ */
+
+/** 三类来源在界面上的固定说法，任何地方都不要临时改写。 */
+export const QUOTE_PROVENANCE_LABEL: Record<QuoteProvenance, string> = {
+  verbatim: '来自知乎公开回答 · 已脱敏',
+  transcribed: '经知乎专栏转述 · 已脱敏',
+  zhida: '知乎直答整理 · 非具体用户原话',
+  paraphrase: '本地整理的常见处境',
+};
+
+/** 真实原声按链接类型再细分：回答 / 专栏，评委点开时口径要对得上。 */
+export function quoteSourceLabel(quote: Pick<QuoteCard, 'provenance' | 'source'>): string {
+  if (quote.provenance === 'zhida' || quote.provenance === 'paraphrase') {
+    return QUOTE_PROVENANCE_LABEL[quote.provenance];
+  }
+  if (quote.provenance === 'transcribed') return QUOTE_PROVENANCE_LABEL.transcribed;
+  const url = quote.source?.url ?? '';
+  return url.includes('zhuanlan.zhihu.com')
+    ? '来自知乎专栏 · 已脱敏'
+    : QUOTE_PROVENANCE_LABEL.verbatim;
+}
+
+/** 按关键词把一段话归到某个处境；归不进去就返回 null，不硬猜。 */
+export function matchBucket(text: string): QuoteBucket | null {
+  const value = text.trim();
+  if (!value) return null;
+  let best: { id: QuoteBucket; score: number } | null = null;
+  for (const bucket of QUOTE_BUCKETS) {
+    const score = bucket.keywords.reduce(
+      (sum, keyword) => (value.includes(keyword) ? sum + 1 : sum),
+      0,
+    );
+    if (score > 0 && (!best || score > best.score)) best = { id: bucket.id, score };
+  }
+  return best?.id ?? null;
+}
+
+/** 取真实原声（不混直答整理/本地转述）；可按主题桶过滤。 */
+export function pickRealQuotes(
+  bucket: QuoteBucket | null,
+  count = 2,
+  excludeText = '',
+): Quote[] {
+  const pool = QUOTES.filter(
+    (quote) =>
+      quote.provenance !== 'zhida' &&
+      quote.provenance !== 'paraphrase' &&
+      (!bucket || quote.bucket === bucket) &&
+      quote.text !== excludeText,
+  );
+  return pool.slice(0, count);
+}
+
+/**
+ * 借句面板每批轮换两条真实原声：从不同主题桶各取一条，
+ * 让相邻两批不总是同一类处境；桶不够时再从头补。
+ */
+export function pickRealQuotesForRound(round: number, count = 2): Quote[] {
+  const buckets = QUOTE_BUCKETS.map((bucket) => bucket.id);
+  const out: Quote[] = [];
+  for (let step = 0; step < buckets.length && out.length < count; step += 1) {
+    const bucket = buckets[(round + step) % buckets.length];
+    const hit = QUOTES.find((quote) => quote.bucket === bucket && quote.provenance !== 'zhida');
+    if (hit) out.push(hit);
+  }
+  if (out.length < count) {
+    for (const quote of QUOTES) {
+      if (out.length >= count) break;
+      if (!out.some((one) => one.id === quote.id)) out.push(quote);
+    }
+  }
+  return out;
+}
+
+/** 给「参考一点经验」挑 3 条真实处境：目标词命中主题就优先，否则按目标稳定轮换。 */
+export function pickReferenceQuotes(goal: string, count = 3): Quote[] {
+  const bucket = matchBucket(goal);
+  const primary = bucket ? pickRealQuotes(bucket, count) : [];
+  if (primary.length >= count) return primary;
+
+  let seed = 0;
+  for (const char of goal) seed = (seed + char.charCodeAt(0)) % 997;
+  for (const quote of pickRealQuotesForRound(seed, count)) {
+    if (!primary.some((one) => one.id === quote.id)) primary.push(quote);
+    if (primary.length >= count) break;
+  }
+  return primary.slice(0, count);
+}
+
+/** 把本地转述池的一条转成统一卡片，界面照样标清楚「不是原话」。 */
+export function paraphraseCard(id: string, text: string): QuoteCard {
+  return { id, text, provenance: 'paraphrase' };
 }

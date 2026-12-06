@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { COPY } from '../copy';
-import type { Echo } from '../types';
-import { echoTimeLabel } from '../utils/date';
+import type { Echo, MoodKind } from '../types';
+import { cnDate, echoTimeLabel } from '../utils/date';
 import { Modal } from './Modal';
 
 interface EchoModalProps {
@@ -16,44 +16,35 @@ interface EchoModalProps {
 /** 正文最多多长：和「存回音」一路的上限保持一致，不鼓励写成长文。 */
 const TEXT_MAX = 300;
 
-const safeUrl = (value: string): string | null => {
-  try {
-    const url = new URL(value);
-    if (url.protocol === 'http:' || url.protocol === 'https:') return url.toString();
-  } catch {
-    return null;
-  }
-  return null;
-};
-
 export function EchoModal({ echo, onClose, onArchive, onDelete, onUpdate, onCard }: EchoModalProps) {
   const [tag, setTag] = useState('');
-  const [link, setLink] = useState('');
-  const [linkNote, setLinkNote] = useState('');
   const [saved, setSaved] = useState(false);
-  const [linkHint, setLinkHint] = useState('');
   const [copied, setCopied] = useState(false);
   /** 正文编辑：默认是只读的，必须显式点「改一改这句话」才进入。 */
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const [textHint, setTextHint] = useState('');
   const [textSaved, setTextSaved] = useState(false);
+  /** 旧回音轻回访：由用户自己点开才出现，可回一句，也可以直接关掉。 */
+  const [backOpen, setBackOpen] = useState(false);
+  const [backDraft, setBackDraft] = useState('');
+  const [backSaved, setBackSaved] = useState(false);
   /** 改了还没保存就想关窗时，先问一句，别把字弄丢。 */
   const [discardAsk, setDiscardAsk] = useState(false);
   const textRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     setTag(echo?.tag ?? '');
-    setLink(echo?.link ?? '');
-    setLinkNote(echo?.linkNote ?? '');
     setSaved(false);
-    setLinkHint('');
     // 换一条回音就退出编辑态，不把上一条的草稿带过来。
     setEditing(false);
     setDraft(echo?.text ?? '');
     setTextHint('');
     setTextSaved(false);
     setDiscardAsk(false);
+    setBackOpen(false);
+    setBackDraft('');
+    setBackSaved(false);
     // 只在切换到另一条回音时重置；保存备注后保留“已经放好了”的轻提示。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [echo?.id]);
@@ -108,18 +99,7 @@ export function EchoModal({ echo, onClose, onArchive, onDelete, onUpdate, onCard
 
   const saveDetails = () => {
     const cleanTag = tag.trim().replace(/^#\s*/, '');
-    const cleanLink = link.trim();
-    const cleanNote = linkNote.trim();
-    if (cleanLink && !safeUrl(cleanLink)) {
-      setLinkHint(COPY.linkInvalid);
-      return;
-    }
-    setLinkHint('');
-    onUpdate(echo.id, {
-      tag: cleanTag || undefined,
-      link: cleanLink || undefined,
-      linkNote: cleanNote || undefined,
-    });
+    onUpdate(echo.id, { tag: cleanTag || undefined });
     setSaved(true);
     window.setTimeout(() => setSaved(false), 2200);
   };
@@ -149,6 +129,25 @@ export function EchoModal({ echo, onClose, onArchive, onDelete, onUpdate, onCard
     setEditing(false);
     setTextHint('');
     setDiscardAsk(false);
+  };
+
+  /** 回访补记一句：旧原话不删、不覆盖，只往后追加一条。 */
+  const saveBack = () => {
+    const text = backDraft.trim();
+    if (!text) return;
+    const note = { text, at: Date.now() };
+    onUpdate(echo.id, {
+      chattedBack: true,
+      backNotes: [...(echo.backNotes ?? []), note],
+    });
+    setBackDraft('');
+    setBackOpen(false);
+    setBackSaved(true);
+    window.setTimeout(() => setBackSaved(false), 2600);
+  };
+
+  const toggleMood = (mood: MoodKind) => {
+    onUpdate(echo.id, { mood: echo.mood === mood ? undefined : mood });
   };
 
   /** 正文改了还没保存时，关窗先问一句。 */
@@ -275,6 +274,74 @@ export function EchoModal({ echo, onClose, onArchive, onDelete, onUpdate, onCard
               {textSaved ? <span className="echo-edit-done">{COPY.echoEdit.saved}</span> : null}
               {!textSaved && textHint ? <span className="field-note">{textHint}</span> : null}
             </div>
+
+            {/* 旧回音轻回访：用户自己点开才出现，可回一句，也可以直接关掉，不追问。 */}
+            <div className="echo-back">
+              {echo.chattedBack ? (
+                <span className="chatted-mark">{COPY.mood.back.chattedMark}</span>
+              ) : null}
+              {!backOpen ? (
+                <div className="echo-back-invite">
+                  <p>{COPY.mood.back.invite}</p>
+                  <div className="echo-back-actions">
+                    <button
+                      type="button"
+                      className="button ghost small"
+                      onClick={() => setBackOpen(true)}
+                    >
+                      {COPY.mood.back.reply}
+                    </button>
+                    <button
+                      type="button"
+                      className="text-button small"
+                      onClick={() => setBackOpen(false)}
+                    >
+                      {COPY.mood.back.skip}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="echo-back-write">
+                  <textarea
+                    className="echo-back-input"
+                    rows={2}
+                    value={backDraft}
+                    placeholder={COPY.mood.back.placeholder}
+                    aria-label={COPY.mood.back.placeholder}
+                    onChange={(event) => setBackDraft(event.target.value)}
+                  />
+                  <div className="echo-back-actions">
+                    <button
+                      type="button"
+                      className="button primary small"
+                      disabled={!backDraft.trim()}
+                      onClick={saveBack}
+                    >
+                      {COPY.mood.back.save}
+                    </button>
+                    <button
+                      type="button"
+                      className="text-button small"
+                      onClick={() => setBackOpen(false)}
+                    >
+                      {COPY.mood.back.skip}
+                    </button>
+                  </div>
+                </div>
+              )}
+              {backSaved ? <span className="echo-edit-done">{COPY.mood.back.save}</span> : null}
+              {echo.backNotes?.length ? (
+                <ul className="echo-back-notes">
+                  {echo.backNotes.map((note, index) => (
+                    <li key={index} className="echo-back-note">
+                      <span className="echo-back-note-label">{COPY.mood.back.backNoteLabel}</span>
+                      <span className="echo-back-note-text">{note.text}</span>
+                      <span className="echo-back-note-time">{cnDate(note.at)}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
           </>
         )}
       </div>
@@ -306,15 +373,6 @@ export function EchoModal({ echo, onClose, onArchive, onDelete, onUpdate, onCard
         </div>
       ) : null}
 
-      {echo.link && safeUrl(echo.link) ? (
-        <p className="echo-source">
-          来自这篇文章：
-          <a href={safeUrl(echo.link) ?? '#'} target="_blank" rel="noreferrer noopener">
-            {echo.linkNote || '打开来源'}
-          </a>
-        </p>
-      ) : null}
-
       <div className={`echo-fields ${editing ? 'is-locked' : ''}`}>
         <label className="field">
           <span>{COPY.tagHint}</span>
@@ -339,29 +397,23 @@ export function EchoModal({ echo, onClose, onArchive, onDelete, onUpdate, onCard
           </div>
         </label>
 
-        <label className="field">
-          <span>{COPY.linkPlaceholder}</span>
-          <input
-            value={link}
-            type="url"
-            disabled={editing}
-            placeholder="https://…"
-            onChange={(event) => {
-              setLink(event.target.value);
-              setLinkHint('');
-            }}
-          />
-        </label>
-        <label className="field">
-          <span>{COPY.linkNotePlaceholder}</span>
-          <input
-            value={linkNote}
-            disabled={editing}
-            placeholder="比如：知乎上的一段回答"
-            onChange={(event) => setLinkNote(event.target.value)}
-          />
-        </label>
-        {linkHint ? <p className="field-hint">{linkHint}</p> : null}
+        <div className="field mood-field">
+          <span>{COPY.mood.label}</span>
+          <div className="mood-options">
+            {COPY.mood.options.map((option) => (
+              <button
+                key={option.key}
+                type="button"
+                className={`mood-chip ${echo.mood === option.key ? 'is-on' : ''}`}
+                disabled={editing}
+                onClick={() => toggleMood(option.key)}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+          <p className="field-note">{COPY.mood.hint}</p>
+        </div>
         <div className="field-actions">
           <button
             type="button"
@@ -369,11 +421,8 @@ export function EchoModal({ echo, onClose, onArchive, onDelete, onUpdate, onCard
             disabled={editing}
             onClick={saveDetails}
           >
-            {saved ? '已经放好了' : '把这段备注放好'}
+            {saved ? '已经放好了' : '把这段标记放好'}
           </button>
-          <span className="field-note">
-            只留下链接和你的备注，不会去打开或摘取文章里的内容。
-          </span>
         </div>
       </div>
     </Modal>

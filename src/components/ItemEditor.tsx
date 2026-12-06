@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { generateCandidates } from '../agent/candidates';
+import type { Quote } from '../data/echoQuotes';
+import { CandidateReferences } from './CandidateReferences';
 import { COPY } from '../copy';
 import type { Plan, PlanItem, PlanStatus } from '../types';
 import { dayTotal } from '../plan/edit';
@@ -64,6 +66,7 @@ export function ItemEditor({
   const [ideaOpen, setIdeaOpen] = useState(false);
   const [ideaLoading, setIdeaLoading] = useState(false);
   const [ideaItems, setIdeaItems] = useState<string[]>([]);
+  const [ideaReferences, setIdeaReferences] = useState<Quote[]>([]);
   const ideaLoadedFor = useRef('');
   /** 这一轮已经给过的条目，换一批时避开。 */
   const ideaSeen = useRef<string[]>([]);
@@ -77,6 +80,7 @@ export function ItemEditor({
     ideaLoadedFor.current = plan.goal;
     ideaSeen.current = result.items;
     setIdeaItems(result.items);
+    setIdeaReferences(result.references ?? []);
     setIdeaLoading(false);
   };
 
@@ -87,6 +91,7 @@ export function ItemEditor({
     const result = await generateCandidates(plan.goal, { exclude: ideaSeen.current });
     ideaSeen.current = Array.from(new Set([...ideaSeen.current, ...result.items]));
     setIdeaItems(result.items);
+    setIdeaReferences(result.references ?? []);
     setIdeaLoading(false);
   };
 
@@ -256,9 +261,6 @@ export function ItemEditor({
             if (event.key === 'Enter') event.currentTarget.blur();
           }}
         />
-        {isNew && !name.trim() ? (
-          <span className="editor-required-hint">写一句就好，不用很准确。</span>
-        ) : null}
       </label>
 
       {/* 想不出写什么时，看看别人常做的几件小事；挑了才填进去，不自动写入。 */}
@@ -312,6 +314,7 @@ export function ItemEditor({
                 <button type="button" className="text-button small" onClick={nextIdeas}>
                   {COPY.candidate.next}
                 </button>
+                <CandidateReferences references={ideaReferences} />
                 <p className="editor-idea-note">{COPY.candidate.note}</p>
               </>
             )}
