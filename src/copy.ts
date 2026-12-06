@@ -440,10 +440,16 @@ export const COPY = {
     // 超量与拖序
     overflow: '溪滩上石子多了一些，想让几颗顺水走吗？',
     dragHint: '按住石子，可以换换它们的先后',
-    // 同频回声：只呈现知乎直答整理的几条同类念头，不掺真实原声。
-    similarZhidaLead: '知乎直答整理 · 非具体用户原话',
-    similarLoading: '正在找同频的说法……',
-    similarEmpty: '暂时没找到合适的同频说法，先把它收着也好。',
+    // 原话总结：知乎直答把这句话压成一句更清楚的说法，由用户选原话或总结版收进溪滩。
+    summaryZhidaLead: '知乎直答整理 · 非具体用户原话',
+    summaryLoading: '正在把这句话理清楚……',
+    summaryEmpty: '这次没整理出更清楚的说法，直接用原话就好。',
+    summaryChooseLead: '收哪一句进溪滩？',
+    summaryUseOriginal: '用原话',
+    summaryUseSummary: '用整理后的说法',
+    summaryOriginalLabel: '你贴的原文',
+    summarySummaryLabel: '知乎直答整理',
+    summarySavedMark: '知乎直答整理 · 非原话',
     // 方法类石子：直答拆成可垫到路上的小动作。
     methodBreakdownLead: '知乎直答拆成的小动作 · 非具体用户做法',
     methodBreakdownLoading: '正在把这句话拆成小动作……',

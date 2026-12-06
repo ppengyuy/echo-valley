@@ -522,54 +522,35 @@ export async function generateQuoteBatch(
 }
 
 /**
- * 「同频回声」：用户读到/写下一句话时，用知乎直答生成几条同类念头。
+ * 「原话总结」：用户读到/写下一句话时，用知乎直答把这句压成一句更清楚的说法。
  *
- * 这是直答生成内容，不是具体用户原话；调用方必须标「知乎直答整理 ·
- * 非具体用户原话」，不能冒充真实原声。一次给 3–5 条，让「也有人这样想」
- * 不是孤零零一句。
+ * 这是直答整理内容，不是具体用户原话；调用方必须标「知乎直答整理 · 非具体用户原话」，
+ * 由用户自己决定收原话还是收总结版。请求失败就返回 null，不弹错、不冒充。
  */
-const QUOTE_ECHO_GUARD = `你在为一句话找「同频的回声」。
-参考知乎上公开的备考问答与经历分享，写别人可能也有的类似念头。
-只输出 4–6 行，每行一句，18–60 字，必须是具体的处境（时间、地点、动作），
-第一人称或「有人/很多人」都可以；句式要杂，不要每句都以「我」开头。
-不要安慰、不要建议、不要承诺、不要评价看的人、不要编号、不要解释、不要 Markdown。
-不要出现病症名、诊断词，也不要写「加油、上岸、提分、逆袭」。
+const QUOTE_SUMMARY_GUARD = `你在帮备考的人整理一句他读到的话。
+把这句话压成一句更清楚、更平实的中文，保留它原本的意思和情绪，不添油加醋。
+只输出一句，20–60 字，就是整理后的说法本身；不要编号、不要引号、不要 Markdown、不要解释你做了什么。
+不要安慰、不要建议、不要承诺、不要评价看的人，不要「加油、上岸、提分、逆袭」。
 不要声称这是某位具体用户的原话，也不要附链接。`;
 
-export async function generateEchoesForQuote(
-  text: string,
-  exclude: string[] = [],
-): Promise<string[] | null> {
+export async function generateQuoteSummary(text: string): Promise<string | null> {
   if (!llmConfigured()) return null;
-  const avoid = exclude.slice(-20);
   const raw = await requestReply(
     [
-      { role: 'system', content: QUOTE_ECHO_GUARD },
+      { role: 'system', content: QUOTE_SUMMARY_GUARD },
       {
         role: 'user',
-        content: [
-          `用户读到的这句话是：「${text}」`,
-          `写 4–5 条别人可能也有的类似念头，每条一行。`,
-          avoid.length ? `下面这些已经出现过，不要再写：\n${avoid.join('\n')}` : '',
-        ]
-          .filter(Boolean)
-          .join('\n\n'),
+        content: `用户读到的这句话是：「${text}」\n请把它整理成一句更清楚的说法，只输出这一句。`,
       },
     ],
     { preferZhida: true },
   );
   if (!raw) return null;
-  const lines = raw
+  const line = raw
     .split(/\r?\n/)
-    .map((line) =>
-      line
-        .replace(/^\s*(?:[-*·•]|\d+[.、)])\s*/, '')
-        .replace(/^["「『]|["」』]$/g, '')
-        .trim(),
-    )
-    .filter((line) => batchLinePasses(line) && !avoid.includes(line));
-  const unique = [...new Set(lines)];
-  return unique.length ? unique.slice(0, 4) : null;
+    .map((s) => s.replace(/^\s*(?:[-*·•]|\d+[.、)])\s*/, '').replace(/^["「『]|["」』]$/g, '').trim())
+    .find((s) => s.length >= 12 && s.length <= 80 && !/(你|您)应该|你要|你得|建议你|加油|上岸|提分|逆袭|——/.test(s));
+  return line ?? null;
 }
 
 /**

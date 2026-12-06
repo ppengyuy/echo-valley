@@ -144,6 +144,9 @@ export function StoneList({
             <p className="stone-detail-text">{openStone.text}</p>
             <p className="stone-detail-source">
               {COPY.stone.sourceLine.replace('{source}', openStone.source)}
+              {openStone.textFrom === 'summary' ? (
+                <span className="stone-ai-mark"> · {COPY.stone.summarySavedMark}</span>
+              ) : null}
             </p>
             {openStone.my_note ? (
               <p className="stone-detail-note">批注：{openStone.my_note}</p>
@@ -299,6 +302,9 @@ export function StoneList({
                       <span className="stone-text">{stone.text}</span>
                       <span className="stone-source">
                         {COPY.stone.sourceLine.replace('{source}', stone.source)}
+                        {stone.textFrom === 'summary' ? (
+                          <span className="stone-ai-mark"> · {COPY.stone.summarySavedMark}</span>
+                        ) : null}
                       </span>
                       <span className="stone-meta">
                         {stone.my_note ? <span className="stone-note">批注：{stone.my_note}</span> : null}

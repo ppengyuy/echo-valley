@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { COPY } from '../copy';
 import type { Stone, StoneType } from '../types';
 import { Modal } from './Modal';
-import { SimilarEchoes } from './SimilarEchoes';
+import { QuoteSummary, type QuoteTextChoice } from './QuoteSummary';
 import { generateMethodBreakdown, llmConfigured, recentlyRateLimited } from '../agent/llm';
 import { pickSimilar } from '../agent/recall';
 import { detectFallback } from '../data/fallbacks';
@@ -43,8 +43,15 @@ export function PickStoneModal({
   const [stepLoading, setStepLoading] = useState(false);
   const [pickedStep, setPickedStep] = useState<string | null>(null);
   const [page, setPage] = useState(0);
+  const [textChoice, setTextChoice] = useState<QuoteTextChoice>('original');
+  const [chosenText, setChosenText] = useState('');
   const stepRequest = useRef(0);
   const textRef = useRef<HTMLTextAreaElement>(null);
+
+  const handleQuoteChoice = useCallback((choice: QuoteTextChoice, chosen: string) => {
+    setTextChoice(choice);
+    setChosenText(chosen);
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -57,6 +64,8 @@ export function PickStoneModal({
     setSteps([]);
     setStepLoading(false);
     setPickedStep(null);
+    setTextChoice('original');
+    setChosenText(presetText.trim());
   }, [open, presetText, presetSource]);
 
   // 方法类石子：停顿一下后，让直答把这句经验拆成可垫到路上的小动作；取不到就回退用原文。
@@ -142,9 +151,12 @@ export function PickStoneModal({
       .map((tag) => tag.replace(/^#/, '').trim())
       .filter(Boolean)
       .slice(0, 4);
+    // 用户选了「整理后的说法」就存总结版，否则存原话；危机拦截始终按原话判断。
+    const finalText = textChoice === 'summary' && chosenText.trim() ? chosenText.trim() : cleanText;
     try {
       onPick({
-        text: cleanText,
+        text: finalText,
+        textFrom: textChoice === 'summary' && finalText !== cleanText ? 'summary' : 'original',
         source: cleanSource,
         type,
         my_note: note.trim() || undefined,
@@ -186,8 +198,8 @@ export function PickStoneModal({
           />
         </label>
 
-        {/* 写完一句停一下，看看还有谁也有过类似的念头（知乎直答整理，非具体用户原话）。 */}
-        <SimilarEchoes text={text} />
+        {/* 写完一句停一下，让知乎直答把这句整理成更清楚的说法；原话/总结版由用户选。 */}
+        <QuoteSummary text={text} onChoice={handleQuoteChoice} />
 
         {nearStone ? (
           <p className="near-stone-note">

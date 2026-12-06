@@ -8190,6 +8190,67 @@ html[data-reduced='true'] .quiet-chip {
   color: var(--ink-soft);
 }
 
+/* 原话总结：贴进一句话后，让直答整理，由用户选原话或整理版收进溪滩 */
+.quote-summary {
+  margin: 12px 0 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent-faint) 36%, var(--panel-soft));
+}
+
+.quote-summary-choose {
+  margin: 6px 0 8px;
+  font-size: 10.5px;
+  color: var(--ink-soft);
+}
+
+.quote-summary-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.quote-summary-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 100%;
+  padding: 9px 11px;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--panel-soft) 70%, transparent);
+  cursor: pointer;
+}
+
+.quote-summary-card.is-on {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent-faint) 74%, transparent);
+}
+
+.quote-summary-card.is-summary {
+  border-left: 2px solid color-mix(in srgb, var(--accent) 55%, var(--line-strong));
+}
+
+.quote-summary-tag {
+  font-size: 9.5px;
+  letter-spacing: 0.02em;
+  color: var(--ink-faint);
+}
+
+.quote-summary-text {
+  font-family: var(--serif, Georgia, serif);
+  font-size: 12px;
+  line-height: 1.75;
+  color: var(--ink);
+}
+
+.stone-ai-mark {
+  color: var(--accent-deep);
+  opacity: 1;
+}
+
 /* 候选条目里的【捡起来】 */
 /* 两种去向的说明：勾选进小路 / 捡起来进溪滩，避免两个按钮看起来一样 */
 .candidate-two-ways {
