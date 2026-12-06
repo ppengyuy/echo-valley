@@ -61,7 +61,7 @@ export function Header({
         </WarmTooltip>
 
         {/* 接入模型是一级功能：与季节设置并列，不再藏在「更多」里。 */}
-        <WarmTooltip content="硅基流动 / 自定义 OpenAI 兼容接口" side="bottom">
+        <WarmTooltip content="OpenAI 兼容接口：选模型、填 Key 就能接" side="bottom">
           <button
             type="button"
             className={`season-model-button ${modelOn ? 'is-on' : ''}`}

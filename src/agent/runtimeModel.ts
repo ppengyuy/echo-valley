@@ -1,39 +1,32 @@
 /**
- * 运行时模型通道：硅基流动（免费）/ 自定义 OpenAI 兼容接口。
+ * 运行时模型通道：OpenAI 兼容接口。
  *
  * 【安全铁律】
  * 用户填的 Key 只放在**当前页面的 JS 内存**里，刷新 / 关闭页面立即消失。
  * 它绝不写入 localStorage / sessionStorage / IndexedDB / Cookie，也不进 URL、日志、源码。
- * 请求只作为 Authorization 头发给用户指定的接口，不经过任何中间方。
+ * 请求只作为 Authorization 头发给接口地址，不经过任何中间方。
  * 源码与构建包里不含任何真实密钥。
  */
 
-export interface FreeModel {
+/** 预设的常用模型：点一个即可，不用自己填模型名。 */
+export interface PresetModel {
   id: string;
   label: string;
   note: string;
 }
 
-/** 硅基流动上可选的轻量对话模型（价格会变，界面要提示以平台为准）。 */
-export const FREE_MODELS: FreeModel[] = [
-  { id: 'THUDM/GLM-4-9B-0414', label: 'GLM-4-9B', note: '对话稳，适合陪聊' },
-  { id: 'THUDM/GLM-Z1-9B-0414', label: 'GLM-Z1-9B', note: '推理模型，回答偏长' },
-  { id: 'XingChenAGI/Xing4.0-29B', label: '星辰 29B', note: '体量较大，回复更完整' },
-  { id: 'tencent/Hunyuan-MT-7B', label: '混元 7B', note: '轻快，适合短回复' },
+/** 使用度较高的对话模型，按「先够用 → 更强」排。 */
+export const PRESET_MODELS: PresetModel[] = [
+  { id: 'gpt-4o-mini', label: 'gpt-4o-mini', note: '够用又快，先试这个' },
+  { id: 'gpt-4o', label: 'gpt-4o', note: '综合能力更强' },
+  { id: 'gpt-4.1-mini', label: 'gpt-4.1-mini', note: '较新，速度与质量兼顾' },
+  { id: 'gpt-4.1', label: 'gpt-4.1', note: '较新，能力更强' },
 ];
 
-export const DEFAULT_MODEL = FREE_MODELS[0].id;
-export const SILICONFLOW_ENDPOINT = 'https://api.siliconflow.cn/v1/chat/completions';
-export const SILICONFLOW_SIGNUP = 'https://cloud.siliconflow.cn/';
-export const SILICONFLOW_KEY_PAGE = 'https://cloud.siliconflow.cn/me/account/ak';
-export const SILICONFLOW_PRICING = 'https://siliconflow.cn/pricing';
+export const DEFAULT_MODEL = PRESET_MODELS[0].id;
 
-/** 自定义通道的默认值：标准 OpenAI 兼容路径，用户可改。 */
-export const DEFAULT_OPENAI_BASE = 'https://api.openai.com/v1';
-export const DEFAULT_OPENAI_MODEL = 'gpt-4o-mini';
-
-/** 运行时通道。硅基流动是免费入口，自定义可接任意 OpenAI 兼容服务。 */
-export type RuntimeChannel = 'siliconflow' | 'openai';
+/** 默认接口地址：OpenAI 官方。接其他兼容服务时可在「高级」里改。 */
+export const DEFAULT_BASE = 'https://api.openai.com/v1';
 
 /** 接口地址只做基本校验：http(s) 绝对地址，不拼进日志，不回显密钥。 */
 export function normalizeBaseUrl(input: string): string {
@@ -58,10 +51,9 @@ export function buildEndpoint(base: string): string {
     : `${clean}/chat/completions`;
 }
 
-let runtimeChannel: RuntimeChannel = 'siliconflow';
 let runtimeKey = '';
 let runtimeModel = DEFAULT_MODEL;
-let runtimeBase = DEFAULT_OPENAI_BASE;
+let runtimeBase = DEFAULT_BASE;
 
 const listeners = new Set<() => void>();
 
@@ -69,14 +61,16 @@ function notify(): void {
   listeners.forEach((fn) => fn());
 }
 
-/** useSyncExternalStore 用：稳定字符串，不含密钥、不含 Base URL。 */
+/** useSyncExternalStore 用：稳定字符串，不含密钥、不含接口地址。 */
 export function snapshot(): string {
-  return runtimeKey ? `on:${runtimeChannel}:${runtimeModel}` : 'off';
+  return runtimeKey ? `on:${runtimeModel}` : 'off';
 }
 
 export function subscribe(listener: () => void): () => void {
   listeners.add(listener);
-  return () => listeners.delete(listener);
+  return () => {
+    listeners.delete(listener);
+  };
 }
 
 export function hasRuntimeKey(): boolean {
@@ -87,25 +81,15 @@ export function getRuntimeModel(): string {
   return runtimeModel;
 }
 
-export function getRuntimeChannel(): RuntimeChannel {
-  return runtimeChannel;
-}
-
 export function getRuntimeBase(): string {
   return runtimeBase;
 }
 
-/** 设置内存态配置，并通知界面重绘。 */
-export function setRuntimeConfig(
-  key: string,
-  model: string,
-  channel: RuntimeChannel = 'siliconflow',
-  base = '',
-): void {
+/** 设置内存态配置，并通知界面重绘。base 留空则用默认地址。 */
+export function setRuntimeConfig(key: string, model: string, base = DEFAULT_BASE): void {
   runtimeKey = key.trim();
   runtimeModel = model.trim() || DEFAULT_MODEL;
-  runtimeChannel = channel;
-  runtimeBase = channel === 'openai' ? normalizeBaseUrl(base) || DEFAULT_OPENAI_BASE : '';
+  runtimeBase = normalizeBaseUrl(base) || DEFAULT_BASE;
   notify();
 }
 
@@ -113,8 +97,7 @@ export function setRuntimeConfig(
 export function clearRuntimeConfig(): void {
   runtimeKey = '';
   runtimeModel = DEFAULT_MODEL;
-  runtimeChannel = 'siliconflow';
-  runtimeBase = '';
+  runtimeBase = DEFAULT_BASE;
   notify();
 }
 
@@ -172,19 +155,14 @@ async function postChat(
 }
 
 /**
- * 调一次当前通道的模型。失败一律返回 null 文本，由调用方回退本地引擎。
+ * 调一次当前接口。失败一律返回 null 文本，由调用方回退本地引擎。
  * 没有内存 Key 时不发请求。
  */
 export async function callRuntimeModel(messages: WireMessage[]): Promise<CallResult> {
   if (!runtimeKey) return { text: null, error: '尚未配置密钥' };
 
-  let endpoint: string;
-  if (runtimeChannel === 'openai') {
-    endpoint = buildEndpoint(runtimeBase);
-    if (!endpoint) return { text: null, error: '接口地址无效' };
-  } else {
-    endpoint = SILICONFLOW_ENDPOINT;
-  }
+  const endpoint = buildEndpoint(runtimeBase);
+  if (!endpoint) return { text: null, error: '接口地址无效' };
 
   return postChat(
     endpoint,
@@ -199,14 +177,8 @@ export async function callRuntimeModel(messages: WireMessage[]): Promise<CallRes
   );
 }
 
-/** 兼容旧调用名。 */
-export async function callSiliconFlow(messages: WireMessage[]): Promise<CallResult> {
-  return callRuntimeModel(messages);
-}
-
 /** 连通性测试参数。密钥只在本次调用的内存里，不写任何存储。 */
 export interface RuntimeTestConfig {
-  channel: RuntimeChannel;
   key: string;
   model: string;
   base?: string;
@@ -216,16 +188,10 @@ export interface RuntimeTestConfig {
 export async function testRuntimeModel(config: RuntimeTestConfig): Promise<CallResult> {
   const value = config.key.trim();
   if (!value) return { text: null, error: '尚未配置密钥' };
-  const chosen = config.model.trim();
-  if (!chosen) return { text: null, error: '还没有选模型' };
+  const chosen = config.model.trim() || DEFAULT_MODEL;
 
-  let endpoint: string;
-  if (config.channel === 'openai') {
-    endpoint = buildEndpoint(config.base ?? '');
-    if (!endpoint) return { text: null, error: '接口地址无效，请填 http(s) 开头的地址' };
-  } else {
-    endpoint = SILICONFLOW_ENDPOINT;
-  }
+  const endpoint = buildEndpoint(config.base || DEFAULT_BASE);
+  if (!endpoint) return { text: null, error: '接口地址无效，请填 http(s) 开头的地址' };
 
   return postChat(endpoint, { Authorization: `Bearer ${value}` }, {
     model: chosen,
@@ -234,9 +200,4 @@ export async function testRuntimeModel(config: RuntimeTestConfig): Promise<CallR
     max_tokens: 24,
     temperature: 0.2,
   });
-}
-
-/** 兼容旧调用名。 */
-export async function testSiliconFlow(key: string, model: string): Promise<CallResult> {
-  return testRuntimeModel({ channel: 'siliconflow', key, model });
 }

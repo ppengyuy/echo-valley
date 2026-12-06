@@ -13426,6 +13426,38 @@ svg {
   color: var(--accent-deep);
 }
 
+/* 模型设置：高级设置折叠区 */
+.model-advanced {
+  margin: 2px 0 12px;
+}
+
+.model-advanced-body {
+  padding: 14px 0 2px;
+}
+
+/* 两类内容走两条路：说明块 */
+.model-routing {
+  padding: 13px 15px;
+  border-radius: 12px;
+  background: var(--glass-bg, var(--accent-faint));
+  border: 1px solid var(--glass-border, transparent);
+}
+
+.model-routing h3 {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.model-routing ul {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 11px;
+  line-height: 1.85;
+  color: var(--ink-soft);
+}
+
 /* 可选优化：确认现场观感后再取消注释
 .app::after { opacity: .35; }                          // 更淡的底纹
 .panel { backdrop-filter: none; background: var(--panel-strong); } // 更低廉感的实底

@@ -19,7 +19,7 @@ const model =
   (import.meta.env.VITE_ZHIDA_MODEL as string | undefined)?.trim() || 'zhida-fast-1p5';
 
 /**
- * 是否有可用模型通道：运行时填入的硅基流动密钥，或构建时配好的知乎直答。
+ * 是否有可用模型通道：运行时填入的 OpenAI 兼容接口密钥，或构建时配好的知乎直答。
  * 两者都没有时走本地引擎——这是默认状态，也是纯静态部署的状态。
  */
 export function llmConfigured(): boolean {
@@ -57,7 +57,7 @@ export async function requestReply(
   options: { preferZhida?: boolean } = {},
 ): Promise<string | null> {
   // 用途分流：
-  // - 陪伴对话用用户填的硅基流动 Key（只在内存）；
+  // - 陪伴对话用用户填的 OpenAI 兼容接口 Key（只在内存）；
   // - 「参考一点经验」「借一句别人的话」优先走知乎直答，保留知乎生态来源。
   // 只有构建时启用了直答，preferZhida 才会强制走它；否则仍可用运行时 Key。
   const preferZhida = options.preferZhida === true && configured;
