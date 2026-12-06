@@ -8,6 +8,8 @@ const DIST = join(ROOT, 'dist');
 const PORT = Number(process.env.PORT || 3000);
 const UPSTREAM = 'https://developer.zhihu.com/v1/chat/completions';
 const ZHIDA_PATH = '/api/zhida/v1/chat/completions';
+const ZHIHU_OAUTH_PATH = '/api/zhihu-oauth/access_token';
+const ZHIHU_OPEN_PREFIX = '/api/zhihu-open';
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -143,10 +145,79 @@ async function proxyZhida(req, res) {
   }
 }
 
+/**
+ * 知乎 OAuth 授权码换 token。app_key 只在 Node 侧从环境变量读取，
+ * 不进浏览器包、不写日志；回调地址必须与开放平台登记值一致。
+ */
+async function exchangeZhihuCode(req, res) {
+  const appId = (process.env.ZHIHU_OAUTH_APP_ID || '').trim();
+  const appKey = (process.env.ZHIHU_OAUTH_APP_KEY || '').trim();
+  const redirectUri = (process.env.ZHIHU_OAUTH_REDIRECT_URI || '').trim();
+  if (!appId || !appKey || !redirectUri) {
+    return sendJson(res, 503, { error: { message: 'missing ZHIHU_OAUTH_* config' } });
+  }
+  try {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    const { code } = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+    if (!code || typeof code !== 'string') return sendJson(res, 400, { error: { message: 'missing code' } });
+    const form = new URLSearchParams({
+      app_id: appId,
+      app_key: appKey,
+      grant_type: 'authorization_code',
+      redirect_uri: redirectUri,
+      code,
+    });
+    const upstream = await fetch('https://openapi.zhihu.com/access_token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: form.toString(),
+    });
+    const text = await upstream.text();
+    res.statusCode = upstream.status;
+    res.setHeader('Content-Type', upstream.headers.get('content-type') || 'application/json');
+    res.end(text);
+  } catch {
+    sendJson(res, 502, { error: { message: 'zhihu oauth exchange failed' } });
+  }
+}
+
+/** 开放平台用户接口代理：Bearer 用服务端密钥，用户 token 由浏览器透传。 */
+async function proxyZhihuOpen(req, res, url) {
+  const secret = (process.env.ZHIHU_ACCESS_SECRET || process.env.ZHIDA_ACCESS_SECRET || '').trim();
+  if (!secret) return sendJson(res, 503, { error: { message: 'missing ZHIHU_ACCESS_SECRET' } });
+  try {
+    const path = url.pathname.slice(ZHIHU_OPEN_PREFIX.length) || '/';
+    const headers = {
+      Authorization: `Bearer ${secret}`,
+      'X-Request-Timestamp': String(Math.floor(Date.now() / 1000)),
+      'Content-Type': 'application/json',
+    };
+    const oauthToken = req.headers['x-oauth-token'];
+    if (typeof oauthToken === 'string' && oauthToken) headers['X-OAuth-Token'] = oauthToken;
+    const upstream = await fetch(`https://developer.zhihu.com${path}${url.search}`, { headers });
+    const text = await upstream.text();
+    res.statusCode = upstream.status;
+    res.setHeader('Content-Type', upstream.headers.get('content-type') || 'application/json');
+    res.end(text);
+  } catch {
+    sendJson(res, 502, { error: { message: 'zhihu open upstream failed' } });
+  }
+}
+
 const server = http.createServer((req, res) => {
-  const pathname = new URL(req.url || '/', 'http://localhost').pathname;
+  const url = new URL(req.url || '/', 'http://localhost');
+  const pathname = url.pathname;
   if (pathname === ZHIDA_PATH && req.method === 'POST') {
     void proxyZhida(req, res);
+    return;
+  }
+  if (pathname === ZHIHU_OAUTH_PATH && req.method === 'POST') {
+    void exchangeZhihuCode(req, res);
+    return;
+  }
+  if (pathname.startsWith(ZHIHU_OPEN_PREFIX) && req.method === 'GET') {
+    void proxyZhihuOpen(req, res, url);
     return;
   }
   if (pathname.startsWith('/api/')) {

@@ -26,6 +26,8 @@ dist/
 
 # 内部工具 / 会话数据（非项目代码，不上传）
 .workbuddy/
+.codex/
+_tmp/
 .box-agent/
 .box-agent-scratch/
 *.genie

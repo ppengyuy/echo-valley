@@ -192,6 +192,7 @@ export function StoneGather({ stones, mood, onPick, onWrite, onOpenStones, onBac
           ) : null}
         </div>
         {authNote ? <p className="gather-auth-note">{authNote}</p> : null}
+        {oauthReady() ? <p className="gather-auth-note">黑客松测试配置，演示结束后请轮换测试密钥。</p> : null}
       </section>
     </section>
   );
