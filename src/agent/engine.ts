@@ -265,6 +265,8 @@ export function respond(input: AgentInput): AgentOutput {
         intent === 'selfDoubt'
           ? reply
           : '听起来，你正在用很重的话说自己。先让这句话在这儿停一下。要不要换个位置看看它？',
+      // 本地句只是兜底：这句话该由模型接住，结构（mirrorInvite）仍由本地决定。
+      allowLlm: true,
       mirrorInvite: true,
       mirrorStage: 'idle',
       weather: assistantTurns === 1 ? 'mist' : undefined,

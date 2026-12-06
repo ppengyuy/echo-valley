@@ -4,6 +4,7 @@ import { FALLBACKS, wantsOptions } from '../data/fallbacks';
 import { checkReply } from './guard';
 import { LIUKANSHAN_SYSTEM_PROMPT } from './systemPrompt';
 import { callRuntimeModel, hasRuntimeKey } from './runtimeModel';
+import { testFallbackEnabled, tryTestFallback } from './testFallback';
 
 /**
  * 知乎直答（开发者 API）。
@@ -31,15 +32,6 @@ export type WireMessage = {
   content: string;
 };
 
-/** 直答模型容易滑回问答/教程腔，把格式要求跟用户原话放在同一条消息里更稳。 */
-const ZHIDA_STYLE_GUARD = `请只以刘看山的口吻回应下面这句话。
-先接住情绪；如果要往下走，只走一步：要么帮他把事实和心里的担心分开，要么在用户明确要办法时给一两条可走的路。只输出 2–5 句短句，最多问一个问题。
-不要分析成清单、不要列点、不要 Markdown、不要报流派或疗程、不要复述原话、不要提界面或记录。`;
-
-/**
- * 只发一次请求，失败返回 null。
- * 401 / 402 / 429 / 超时都交给本地引擎，界面上不弹错误，避免打断情绪。
- */
 /**
  * 只发一次请求，失败返回 null。
  * 401 / 402 / 429 / 超时都交给本地引擎，界面上不弹错误，避免打断情绪。
@@ -102,6 +94,14 @@ export async function requestReply(
           `[回音谷] 知乎直答请求失败：HTTP ${response.status}${detail}，这一句由本地引擎接住。`,
         );
       }
+      // 【仅本地测试】直答不通时临时改用 .env 里的模型；生产构建此分支被剔除。
+      if (preferZhida && testFallbackEnabled()) {
+        const fallback = await tryTestFallback(messages);
+        if (fallback) {
+          if (import.meta.env.DEV) console.info('[回音谷·测试] 这一句由 DeepSeek 降级生成。');
+          return fallback;
+        }
+      }
       return null;
     }
 
@@ -113,6 +113,14 @@ export async function requestReply(
   } catch (error) {
     if (import.meta.env.DEV) {
       console.warn('[回音谷] 知乎直答请求异常，这一句由本地引擎接住。', error);
+    }
+    // 【仅本地测试】直答异常时临时改用 .env 里的模型；生产构建此分支被剔除。
+    if (preferZhida && testFallbackEnabled()) {
+      const fallback = await tryTestFallback(messages);
+      if (fallback) {
+        if (import.meta.env.DEV) console.info('[回音谷·测试] 这一句由 DeepSeek 降级生成。');
+        return fallback;
+      }
     }
     return null;
   } finally {
@@ -163,15 +171,18 @@ export async function generateWithLlm(
           .join('\n')}\n如果这一句和其中某一条特别接近，可以轻轻带一句「你上次也写过类似的话」，只做呼应。\n不要逐条复述、不要点评他的过去、不要归纳他是什么样的人，也不要说「你总是」「你一直在」。`
       : '';
 
+    // 用户原话放最前面，模型先看到“他在说什么”，再看格式与处境。
+    // 语气和长度要求已经在系统提示里，这里不再重复，省 token 也少一层互相打架。
     const userContent = [
-      ZHIDA_STYLE_GUARD,
-      tone.examSoon
-        ? '这几天他有一场考试。语气放轻、放稳：稳住就好，不要加码、不要催、不要提冲刺口号，也不要说「再坚持一下」。'
+      `他刚说：「${userText}」`,
+      askedOptions
+        ? '他现在明确要办法：给两条不同的走法，各说一句代价，最后把选择交回去。'
         : '',
-      askedOptions ? '他现在明确要办法：请给出两条不同的走法，各说一句代价，再把选择交回去。' : '',
+      tone.examSoon
+        ? '这几天他有一场考试。语气放轻、放稳：稳住就好，不要加码、不要催、不要提冲刺口号。'
+        : '',
       memoryBlock,
-      correction ? `上一条回复被退回：${correction}` : '',
-      `用户说：「${userText}」`,
+      correction ? `上一条被退回：${correction}` : '',
     ]
       .filter(Boolean)
       .join('\n\n');

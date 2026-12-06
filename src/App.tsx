@@ -77,6 +77,8 @@ export default function App() {
   const { state, dispatch, mode, switchMode, reload, wipe } = useValley();
   const stateRef = useRef(state);
   const busyRef = useRef(false);
+  const replyTimer = useRef<number | null>(null);
+  const mountedRef = useRef(true);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const fiveRef = useRef(state.fiveEchoSeed);
   const seededRef = useRef(false);
@@ -553,8 +555,9 @@ export default function App() {
       const current = stateRef.current;
       const assistantTurns = current.messages.filter((message) => message.role === 'assistant').length;
       const lastAssistant = [...current.messages].reverse().find((message) => message.role === 'assistant');
-      window.setTimeout(async () => {
+      replyTimer.current = window.setTimeout(async () => {
         try {
+          if (!mountedRef.current) return;
           const output = respond({
             text,
             assistantTurns,
@@ -592,9 +595,11 @@ export default function App() {
             const generated = await generateWithLlm(current.messages, text, memories, {
               examSoon: examSoonRef.current,
             });
+            if (!mountedRef.current) return;
             if (generated) reply = generated;
           }
 
+          if (!mountedRef.current) return;
           const message = {
             id: uid('msg'),
             role: 'assistant' as const,
@@ -631,15 +636,28 @@ export default function App() {
             setPlanOpen(true);
           }
         } catch {
-          notify(COPY.toasts.network);
+          if (mountedRef.current) notify(COPY.toasts.network);
         } finally {
+          replyTimer.current = null;
           busyRef.current = false;
-          setTyping(false);
+          if (mountedRef.current) setTyping(false);
         }
       }, 720);
     },
     [dispatch, notify],
   );
+
+  // 记下是否还挂载着：卸载后不再补发消息，也不留下一条定时器。
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (replyTimer.current !== null) {
+        window.clearTimeout(replyTimer.current);
+        replyTimer.current = null;
+      }
+    };
+  }, []);
 
   const send = useCallback(
     (raw: string, silent: boolean) => {

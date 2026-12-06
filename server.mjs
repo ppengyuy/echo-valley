@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { readFileSync, existsSync, statSync } from 'node:fs';
+import { createReadStream, statSync } from 'node:fs';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -38,69 +38,138 @@ function sendJson(res, status, payload) {
   res.end(JSON.stringify(payload));
 }
 
+function sendText(res, status, text, extraHeaders = {}) {
+  res.statusCode = status;
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  for (const [name, value] of Object.entries(extraHeaders)) res.setHeader(name, value);
+  res.end(text);
+}
+
+/** 区间不合法时统一回 416，并告诉对方文件多大。 */
+function sendRangeNotSatisfiable(res, size) {
+  res.statusCode = 416;
+  res.setHeader('Content-Range', `bytes */${size}`);
+  res.setHeader('Content-Length', '0');
+  res.end();
+}
+
+/**
+ * 静态文件：流式读、ETag/304、严格 Range、HEAD 无 body。
+ * 大文件（十几 MB 的 wav）不能整块读进内存，否则并发几个就会把进程顶住。
+ */
 function serveStatic(req, res, pathname) {
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    return sendText(res, 405, 'method not allowed', { Allow: 'GET, HEAD' });
+  }
+
   let decoded = pathname;
   try {
     decoded = decodeURIComponent(pathname);
   } catch {
-    return sendJson(res, 400, { error: { message: 'bad path' } });
+    return sendText(res, 400, 'bad path');
   }
+  if (decoded.includes('\0')) return sendText(res, 400, 'bad path');
 
   const target = resolve(join(DIST, normalize(decoded)));
   if (target !== DIST && !target.startsWith(DIST + sep)) {
-    return sendJson(res, 403, { error: { message: 'forbidden' } });
+    return sendText(res, 403, 'forbidden');
   }
 
   let file = target;
-  if (!existsSync(file) || !statSync(file).isFile()) {
-    // SPA 回退：未知路径都交给前端路由。
+  let stat;
+  try {
+    stat = statSync(file);
+    if (stat.isDirectory()) {
+      const indexFile = join(file, 'index.html');
+      const indexStat = statSync(indexFile);
+      if (!indexStat.isFile()) throw new Error('not a file');
+      file = indexFile;
+      stat = indexStat;
+    } else if (!stat.isFile()) {
+      throw new Error('not a file');
+    }
+  } catch {
+    // 带扩展名却没找到：是真 404，别拿 index.html 冒充 JS/CSS。
+    if (extname(decoded)) return sendText(res, 404, 'not found');
+    // 无扩展名：交给前端路由。
     file = join(DIST, 'index.html');
-  }
-  if (!existsSync(file)) {
-    return sendJson(res, 500, { error: { message: 'dist 不存在，请先 npm run build' } });
+    try {
+      stat = statSync(file);
+    } catch {
+      return sendText(res, 503, 'dist 不存在，请先 npm run build');
+    }
+    if (!stat.isFile()) return sendText(res, 503, 'dist 不存在，请先 npm run build');
   }
 
   const contentType = MIME[extname(file).toLowerCase()] || 'application/octet-stream';
-  // assets 目录里是带 hash 的产物，可以长缓存；index.html 不能缓存，否则更新后还跑旧包。
-  res.setHeader(
-    'Cache-Control',
-    file.includes(`${sep}assets${sep}`) ? 'public, max-age=31536000, immutable' : 'no-cache',
-  );
-  try {
-    const body = readFileSync(file);
-    // 云函数 HTTP 网关单响应上限 6MB；大文件（如 11MB 的 wav）必须支持 Range 分片，
-    // 浏览器 <audio> 会分段请求，每段远小于上限。
-    const range = req.headers?.range;
-    const match = typeof range === 'string' ? /^bytes=(\d*)-(\d*)$/.exec(range) : null;
-    if (match) {
-      const start = match[1] ? Number(match[1]) : 0;
-      const end = match[2] ? Number(match[2]) : body.length - 1;
-      if (Number.isFinite(start) && Number.isFinite(end) && start >= 0 && end >= start && start < body.length) {
-        const safeEnd = Math.min(end, body.length - 1);
-        const chunk = body.subarray(start, safeEnd + 1);
-        res.statusCode = 206;
-        res.setHeader('Content-Type', contentType);
-        res.setHeader('Content-Range', `bytes ${start}-${safeEnd}/${body.length}`);
-        res.setHeader('Accept-Ranges', 'bytes');
-        res.setHeader('Content-Length', String(chunk.length));
-        res.end(chunk);
-        return;
-      }
-      res.statusCode = 416;
-      res.setHeader('Content-Range', `bytes */${body.length}`);
-      res.end();
-      return;
-    }
-    // 整块返回：避免流式传输在网关处被截断。
-    res.statusCode = 200;
-    res.setHeader('Content-Type', contentType);
-    res.setHeader('Accept-Ranges', 'bytes');
-    res.setHeader('Content-Length', String(body.length));
-    res.end(body);
-  } catch {
-    if (!res.headersSent) sendJson(res, 500, { error: { message: 'read failed' } });
-    else res.end();
+  const etag = `W/"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`;
+
+  res.setHeader('Content-Type', contentType);
+  res.setHeader('Cache-Control', file.includes(`${sep}assets${sep}`) ? 'public, max-age=31536000, immutable' : 'no-cache');
+  res.setHeader('Accept-Ranges', 'bytes');
+  res.setHeader('ETag', etag);
+  res.setHeader('Last-Modified', stat.mtime.toUTCString());
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+
+  const ifNoneMatch = req.headers['if-none-match'];
+  if (
+    typeof ifNoneMatch === 'string' &&
+    (ifNoneMatch.trim() === '*' || ifNoneMatch.split(',').some((tag) => tag.trim() === etag))
+  ) {
+    res.statusCode = 304;
+    res.end();
+    return;
   }
+
+  const size = stat.size;
+  let range = null;
+  const rangeHeader = req.headers.range;
+  if (typeof rangeHeader === 'string' && rangeHeader.startsWith('bytes=') && !rangeHeader.includes(',')) {
+    const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
+    if (match && (match[1] || match[2])) {
+      let start;
+      let end;
+      if (!match[1]) {
+        const suffix = Number(match[2]);
+        if (!Number.isSafeInteger(suffix) || suffix <= 0 || size === 0) {
+          return sendRangeNotSatisfiable(res, size);
+        }
+        start = Math.max(0, size - suffix);
+        end = size - 1;
+      } else {
+        start = Number(match[1]);
+        end = match[2] ? Number(match[2]) : size - 1;
+        if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || size === 0 || start >= size || end < start) {
+          return sendRangeNotSatisfiable(res, size);
+        }
+        end = Math.min(end, size - 1);
+      }
+      range = { start, end };
+    }
+  }
+
+  if (range) {
+    res.statusCode = 206;
+    res.setHeader('Content-Range', `bytes ${range.start}-${range.end}/${size}`);
+    res.setHeader('Content-Length', String(range.end - range.start + 1));
+  } else {
+    res.statusCode = 200;
+    res.setHeader('Content-Length', String(size));
+  }
+
+  if (req.method === 'HEAD' || size === 0) {
+    res.end();
+    return;
+  }
+
+  const stream = createReadStream(file, range ? { start: range.start, end: range.end } : undefined);
+  stream.on('error', () => {
+    if (!res.headersSent) sendText(res, 500, 'read failed');
+    else res.destroy();
+  });
+  res.on('close', () => stream.destroy());
+  stream.pipe(res);
 }
 
 async function proxyZhida(req, res) {
